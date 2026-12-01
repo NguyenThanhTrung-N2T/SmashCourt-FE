@@ -32,6 +32,7 @@ export function ManagerBookingApprovalPage() {
     pageSize,
     setPage,
     refetch,
+    reload,
   } = usePendingApprovals({ pageSize: 10 });
 
   const [selectedForApprove, setSelectedForApprove] = useState<PendingApprovalBookingDto | null>(null);
@@ -85,6 +86,7 @@ export function ManagerBookingApprovalPage() {
         onPageChange={setPage}
         onApproveClick={(booking) => setSelectedForApprove(booking)}
         onRejectClick={(booking) => setSelectedForReject(booking)}
+        onExpired={reload}
         showBranchColumn={false}
       />
 

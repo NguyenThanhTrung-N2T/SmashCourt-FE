@@ -18,10 +18,12 @@ import {
     formatTime,
     getCourtTotal,
     getCancelSourceText,
-    getCancelReasonText,
+    getStaffCancelReasonText,
     getStaffDepositSummary,
+    getRefundDisplay,
 } from "@/src/features/booking/shared/utils/bookingStatus";
 import { formatDate, formatDateTime } from "@/src/shared/utils/date";
+import { getStaffDeadlineLines, shouldShowApprovalDeadline } from "@/src/features/booking/shared/utils/bookingDeadline";
 
 interface BookingDetailModalProps {
     isOpen: boolean;
@@ -253,17 +255,23 @@ export function BookingDetailModal({
                                     })()}
 
                                     {/* Refund */}
-                                    {booking.refundAmount != null &&
-                                        (booking.status === "CANCELLED_REFUNDED" || booking.status === "CANCELLED_PENDING_REFUND") && (
+                                    {(booking.status === "CANCELLED_REFUNDED" || booking.status === "CANCELLED_PENDING_REFUND") &&
+                                        getRefundDisplay(booking).total > 0 && (
                                             <>
                                                 <div className="border-t border-border pt-2 flex items-center justify-between">
                                                     <span className="font-bold text-foreground flex items-center gap-1.5">
-                                                        <ArrowCounterClockwise size={13} /> Hoàn tiền
+                                                        <ArrowCounterClockwise size={13} /> {booking.status === "CANCELLED_REFUNDED" ? "Hoàn tiền" : "Cần hoàn"}
                                                     </span>
                                                     <span className={`font-black ${booking.status === "CANCELLED_REFUNDED" ? "text-success" : "text-warning"}`}>
-                                                        {formatCurrency(booking.refundAmount)}
+                                                        {formatCurrency(booking.status === "CANCELLED_REFUNDED" ? getRefundDisplay(booking).total : getRefundDisplay(booking).pending)}
                                                     </span>
                                                 </div>
+                                                {booking.status === "CANCELLED_PENDING_REFUND" && getRefundDisplay(booking).completed > 0 && (
+                                                    <div className="flex items-center justify-between text-xs text-muted">
+                                                        <span>Đã hoàn trước đó</span>
+                                                        <span>{formatCurrency(getRefundDisplay(booking).completed)}</span>
+                                                    </div>
+                                                )}
                                                 <div className={`text-xs rounded-lg px-3 py-2 ${booking.status === "CANCELLED_REFUNDED"
                                                     ? "bg-success/10 text-success"
                                                     : "bg-warning/10 text-warning"
@@ -278,7 +286,7 @@ export function BookingDetailModal({
                             </Section>
 
                             {/* ── Approval / TADSS ── */}
-                            {(booking.status === "PENDING_APPROVAL" || Boolean(booking.approvalReasonCode) || Boolean(booking.approvalExpiresAt)) && (
+                            {(booking.status === "PENDING_APPROVAL" || Boolean(booking.approvalReasonCode)) && (
                                 <Section title="Xét duyệt cọc (TADSS)" icon={<WarningCircle size={12} className="text-warning" />}>
                                     <div className="rounded-2xl border border-warning/30 bg-warning/5 px-4 py-3 space-y-2 text-xs">
                                         {booking.approvalReasonCode && (
@@ -297,12 +305,27 @@ export function BookingDetailModal({
                                                 </ul>
                                             </div>
                                         )}
-                                        {booking.approvalExpiresAt && (
+                                        {/* BE giữ approvalExpiresAt sau khi duyệt / từ chối: chỉ là hạn duyệt khi đơn còn chờ duyệt (F19) */}
+                                        {shouldShowApprovalDeadline(booking) && booking.approvalExpiresAt && (
                                             <div className="flex items-center justify-between">
                                                 <span className="text-muted">Hạn duyệt cọc</span>
                                                 <span className="font-medium text-foreground">{formatDateTime(booking.approvalExpiresAt)}</span>
                                             </div>
                                         )}
+                                    </div>
+                                </Section>
+                            )}
+
+                            {/* ── Hạn thanh toán cọc (đơn đang chờ thanh toán) ── */}
+                            {booking.status === "PENDING" && getStaffDeadlineLines(booking).length > 0 && (
+                                <Section title="Hạn thanh toán" icon={<Clock size={12} className="text-warning" />}>
+                                    <div className="rounded-2xl border border-warning/30 bg-warning/5 px-4 py-3 space-y-2 text-xs">
+                                        {getStaffDeadlineLines(booking).map((line) => (
+                                            <div key={line.label} className="flex items-center justify-between">
+                                                <span className="text-muted">{line.label}</span>
+                                                <span className="font-medium text-foreground">{line.value}</span>
+                                            </div>
+                                        ))}
                                     </div>
                                 </Section>
                             )}
@@ -330,7 +353,7 @@ export function BookingDetailModal({
                                         {booking.cancelReason && (
                                             <div>
                                                 <span className="text-muted block">Lý do hủy</span>
-                                                <span className="font-medium text-foreground">{getCancelReasonText(booking.cancelReason)}</span>
+                                                <span className="font-medium text-foreground">{getStaffCancelReasonText(booking.cancelReason)}</span>
                                             </div>
                                         )}
                                     </div>

@@ -19,6 +19,7 @@ import {
   calculateRefundInfo,
   getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
+import { getCashRefundNotice } from "../../../shared/utils/bookingStatus";
 
 interface CancelBookingModalProps {
   isOpen: boolean;
@@ -162,7 +163,7 @@ export function CancelBookingModal({
 
                 <Alert variant="info" className="mt-3">
                   <p className="text-xs">
-                    * Nhân viên sẽ xác nhận và hoàn tiền trong vòng 3-5 ngày làm việc
+                    * {getCashRefundNotice(booking.branchName)}
                   </p>
                 </Alert>
               </div>

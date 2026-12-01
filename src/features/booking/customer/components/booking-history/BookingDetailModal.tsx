@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Receipt, CalendarBlank, MapPin, User, Phone, Clock, Tag, X, ArrowLeft, CreditCard } from "@phosphor-icons/react";
 import { Modal } from "@/src/shared/components/ui/Modal";
 import { Badge } from "@/src/shared/components/ui/Badge";
@@ -31,6 +31,8 @@ import {
   getCancelReasonText,
   getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
+import { getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
+import { getCustomerPendingApprovalNotice, getSecondsRemaining } from "../../../shared/utils/bookingDeadline";
 
 interface BookingDetailModalProps {
   isOpen: boolean;
@@ -39,6 +41,8 @@ interface BookingDetailModalProps {
   isLoading: boolean;
   error: string | null;
   onCancelSuccess?: () => void;
+  /** Tải lại chi tiết đơn (và danh sách) khi thanh toán lại báo trạng thái đơn đã đổi. */
+  onReload?: () => void;
 }
 
 export function BookingDetailModal({
@@ -48,11 +52,30 @@ export function BookingDetailModal({
   isLoading,
   error,
   onCancelSuccess,
+  onReload,
 }: BookingDetailModalProps) {
   const [showCancelConfirmation, setShowCancelConfirmation] = useState(false);
   const { cancelBooking, isLoading: isCancelling, error: cancelError } = useCancelBooking();
   const { policies, isLoading: isPoliciesLoading } = useCancelPolicies();
-  const { retryPayment, isLoading: isRetryingPayment, error: paymentError } = useRetryPayment();
+  const { retryPayment, isLoading: isRetryingPayment, error: paymentError, errorMeta } = useRetryPayment();
+
+  // Thanh toán lại lỗi do đơn vừa đổi trạng thái (BAD_REQUEST, CONFLICT, hết giữ chỗ): tải lại để hiện trạng thái thật
+  useEffect(() => {
+    if (errorMeta?.shouldReload) onReload?.();
+  }, [errorMeta, onReload]);
+
+  // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (khách chưa bị trừ tiền)
+  const [isApprovalExpired, setIsApprovalExpired] = useState(false);
+  const awaitingApprovalDeadline = booking?.status === "PENDING_APPROVAL" ? booking.approvalExpiresAt : null;
+  useEffect(() => {
+    if (!awaitingApprovalDeadline) return;
+
+    const interval = setInterval(() => {
+      setIsApprovalExpired(getSecondsRemaining(awaitingApprovalDeadline, Date.now()) === 0);
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [awaitingApprovalDeadline]);
 
   const handleCancelClick = () => {
     setShowCancelConfirmation(true);
@@ -144,6 +167,17 @@ export function BookingDetailModal({
                   {getBookingStatusConfig(booking.status).label}
                 </Badge>
               </div>
+
+              {/* Chờ chi nhánh duyệt mức cọc (F19): chưa bị trừ tiền, hủy được ở nút cuối trang */}
+              {(() => {
+                const approvalNotice = getCustomerPendingApprovalNotice(booking, isApprovalExpired);
+                if (!approvalNotice) return null;
+                return (
+                  <Alert variant="info" title={approvalNotice.title}>
+                    <p className="text-xs">{approvalNotice.message}</p>
+                  </Alert>
+                );
+              })()}
 
               <Divider />
 
@@ -348,25 +382,35 @@ export function BookingDetailModal({
                     </Badge>
                   </div>
 
-                  {/* Refund Amount - Show only for cancelled bookings with refund */}
-                  {booking.refundAmount !== null && booking.refundAmount !== undefined &&
-                    (booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') && (
+                  {/* Hoàn tiền (F1): tách khoản đã hoàn và khoản đang chờ nhận tại chi nhánh, không hiện dòng 0 */}
+                  {(booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') && (() => {
+                    const refund = getRefundDisplay(booking);
+                    if (refund.completed <= 0 && refund.pending <= 0) return null;
+                    return (
                       <>
                         <Divider />
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-foreground">Số tiền hoàn lại</span>
-                          <span className={`text-xl font-bold ${booking.status === 'CANCELLED_REFUNDED'
-                              ? 'text-green-600'
-                              : 'text-orange-500'
-                            }`}>
-                            {formatCurrency(booking.refundAmount)}
-                          </span>
-                        </div>
+                        {refund.completed > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-foreground">Đã hoàn</span>
+                            <span className="text-xl font-bold text-green-600">
+                              {formatCurrency(refund.completed)}
+                            </span>
+                          </div>
+                        )}
+                        {refund.pending > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-foreground">Đang chờ hoàn tại chi nhánh</span>
+                            <span className="text-xl font-bold text-orange-500">
+                              {formatCurrency(refund.pending)}
+                            </span>
+                          </div>
+                        )}
                       </>
-                    )}
+                    );
+                  })()}
                   {booking.status === 'CANCELLED_PENDING_REFUND' && (
                     <p className="text-xs">
-                      Đơn đã hủy. Nhân viên sẽ xác nhận và hoàn tiền trong vòng 3-5 ngày làm việc.
+                      Đơn đã hủy. {getCashRefundNotice(booking.branchName)}
                     </p>
                   )}
                   {booking.status === 'CANCELLED_REFUNDED' && (
@@ -441,8 +485,8 @@ export function BookingDetailModal({
                   {booking.createdAt && (
                     <p>Tạo lúc: {formatDateTime(booking.createdAt)}</p>
                   )}
-                  {booking.expiresAt && (
-                    <p>Hết hạn lúc: {formatDateTime(booking.expiresAt)}</p>
+                  {booking.status === "PENDING" && booking.expiresAt && (
+                    <p>Hạn thanh toán cọc: {formatDateTime(booking.expiresAt)}</p>
                   )}
                 </div>
 

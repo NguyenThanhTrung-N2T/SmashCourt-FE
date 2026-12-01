@@ -26,7 +26,7 @@ import { usePaymentConfirmation } from "../../hooks/usePaymentConfirmation";
 import { formatCurrency } from "@/src/shared/utils/date";
 import { fetchCustomerBookingById, cancelCustomerBooking } from "@/src/api/booking.api";
 import { retryBookingPayment } from "@/src/api/payment.api";
-import { resolveRetryPaymentError } from "../../hooks/useRetryPayment";
+import { resolveRetryPaymentError, shouldGoToBookingResult } from "../../utils/retryPayment";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type { PaymentConfirmationDto, VNPayCallbackParams } from "../../../shared/types/payment.types";
 
@@ -139,7 +139,7 @@ export function PaymentResult() {
       } catch (err) {
         const resolution = resolveRetryPaymentError(err);
         showToast("error", resolution.message);
-        if (resolution.suggestRebook) {
+        if (shouldGoToBookingResult(resolution)) {
           router.push(`/bookings/result?bookingId=${result.bookingId}`);
         }
       }

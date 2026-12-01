@@ -55,6 +55,7 @@ export function BookingHistoryList() {
     booking: selectedBooking,
     isLoading: isLoadingDetail,
     error: detailError,
+    refetch: refetchDetail,
   } = useBookingDetail(selectedBookingId);
 
   // Sync state to URL when query changes
@@ -107,6 +108,11 @@ export function BookingHistoryList() {
   const handleCancelSuccess = useCallback(() => {
     refetch();
   }, [refetch]);
+
+  const handleReloadAfterPaymentError = useCallback(() => {
+    refetchDetail();
+    refetch();
+  }, [refetchDetail, refetch]);
 
   const handlePageChange = useCallback((page: number) => {
     updateQuery({ page });
@@ -183,13 +189,16 @@ export function BookingHistoryList() {
       </div>
 
       {/* Detail Modal */}
+      {/* key theo đơn: mỗi đơn mount lại modal, không giữ lỗi thanh toán / hạn duyệt / hộp xác nhận hủy của đơn trước */}
       <BookingDetailModal
+        key={selectedBookingId ?? "none"}
         isOpen={selectedBookingId !== null}
         onClose={handleCloseDetail}
         booking={selectedBooking}
         isLoading={isLoadingDetail}
         error={detailError}
         onCancelSuccess={handleCancelSuccess}
+        onReload={handleReloadAfterPaymentError}
       />
     </>
   );

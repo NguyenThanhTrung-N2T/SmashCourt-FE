@@ -62,6 +62,7 @@ export function OwnerBookingApprovalPage() {
     pageSize,
     setPage,
     refetch,
+    reload,
   } = usePendingApprovals({
     branchId: selectedBranchId || undefined,
     pageSize: 10,
@@ -137,6 +138,7 @@ export function OwnerBookingApprovalPage() {
         onPageChange={setPage}
         onApproveClick={(booking) => setSelectedForApprove(booking)}
         onRejectClick={(booking) => setSelectedForReject(booking)}
+        onExpired={reload}
         showBranchColumn={true}
       />
 

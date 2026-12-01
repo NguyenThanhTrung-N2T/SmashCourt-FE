@@ -5,7 +5,7 @@
  */
 "use client"
 import { useState, useEffect } from "react";
-import { CalendarBlank, MapPin, Receipt, CreditCard, Circle } from "@phosphor-icons/react";
+import { CalendarBlank, MapPin, Receipt, CreditCard, Circle, Hourglass } from "@phosphor-icons/react";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Button } from "@/src/shared/components/ui/Button";
 import type { BookingDto } from "../../../shared/types/booking.types";
@@ -17,6 +17,7 @@ import {
 } from "../../utils/bookingStatus";
 import { parseBackendDateVN } from "@/src/shared/utils/date";
 import { getCourtTotal } from "../../../shared/utils/bookingStatus";
+import { getCustomerPendingApprovalNotice, getSecondsRemaining } from "../../../shared/utils/bookingDeadline";
 
 interface BookingCardProps {
   booking: BookingDto;
@@ -43,6 +44,23 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
 
     return () => clearInterval(interval);
   }, [booking.expiresAt]);
+
+  // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (job của BE sẽ hủy đơn, khách chưa bị trừ tiền)
+  const [isApprovalExpired, setIsApprovalExpired] = useState(false);
+  const isAwaitingApproval = booking.status === 'PENDING_APPROVAL';
+
+  useEffect(() => {
+    if (!isAwaitingApproval || !booking.approvalExpiresAt) return;
+    const approvalExpiresAt = booking.approvalExpiresAt;
+
+    const interval = setInterval(() => {
+      setIsApprovalExpired(getSecondsRemaining(approvalExpiresAt, Date.now()) === 0);
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isAwaitingApproval, booking.approvalExpiresAt]);
+
+  const approvalNotice = getCustomerPendingApprovalNotice(booking, isApprovalExpired);
 
   // Check if payment is pending (UNPAID) and booking is PENDING before expiration
   const isPendingPayment =
@@ -76,6 +94,17 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
           <span className="text-muted">{formatDate(booking.bookingDate)}</span>
         </div>
       </div>
+
+      {/* Chờ chi nhánh duyệt mức cọc (F19) */}
+      {approvalNotice && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
+          <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-foreground">{approvalNotice.title}</p>
+            <p className="text-xs text-muted">{approvalNotice.message}</p>
+          </div>
+        </div>
+      )}
 
       {/* Courts */}
       <div className="mb-3 rounded-lg bg-surface-2 p-3">

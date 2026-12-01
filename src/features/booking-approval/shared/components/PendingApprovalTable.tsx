@@ -9,13 +9,14 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CheckCircle, XCircle, Clock, Warning, User, Phone, MapPin } from "@phosphor-icons/react";
 import { Button } from "@/src/shared/components/ui/Button";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Pagination } from "@/src/shared/components/ui/Pagination";
 import { Spinner } from "@/src/shared/components/feedback/Spinner";
-import { formatCurrency, parseBackendDateVN } from "@/src/shared/utils/date";
+import { formatCurrency } from "@/src/shared/utils/date";
+import { formatCountdown, getSecondsRemaining } from "@/src/features/booking/shared/utils/bookingDeadline";
 import type { PendingApprovalBookingDto } from "@/src/features/booking-approval/shared/types/booking-approval.types";
 
 interface PendingApprovalTableProps {
@@ -29,17 +30,33 @@ interface PendingApprovalTableProps {
   onApproveClick: (booking: PendingApprovalBookingDto) => void;
   onRejectClick: (booking: PendingApprovalBookingDto) => void;
   showBranchColumn?: boolean;
+  /** Gọi khi một đơn vừa hết hạn duyệt (đang xem thì đếm về 0): trang tải lại hàng chờ. */
+  onExpired?: () => void;
 }
 
-function CountdownBadge({ expiresAt }: { expiresAt: string }) {
+function CountdownBadge({ expiresAt, onExpired }: { expiresAt: string; onExpired?: () => void }) {
   const [seconds, setSeconds] = useState<number | null>(null);
+  // Lần gọi onExpired mới nhất, để đổi callback không làm chạy lại đồng hồ
+  const onExpiredRef = useRef(onExpired);
+  useEffect(() => {
+    onExpiredRef.current = onExpired;
+  }, [onExpired]);
 
   useEffect(() => {
-    const target = parseBackendDateVN(expiresAt);
-    if (!target) return;
+    // Chỉ báo hết hạn khi thấy đồng hồ đếm về 0 (đơn đã hết hạn sẵn lúc tải thì để lần tải lại định kỳ 60 giây lo)
+    let wasCountingDown = false;
+    let hasNotified = false;
 
     const update = () => {
-      setSeconds(Math.floor((target.getTime() - Date.now()) / 1000));
+      const remaining = getSecondsRemaining(expiresAt, Date.now());
+      setSeconds(remaining);
+      if (remaining === null) return;
+      if (remaining > 0) {
+        wasCountingDown = true;
+      } else if (wasCountingDown && !hasNotified) {
+        hasNotified = true;
+        onExpiredRef.current?.();
+      }
     };
 
     update();
@@ -53,13 +70,11 @@ function CountdownBadge({ expiresAt }: { expiresAt: string }) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-500">
         <Clock className="h-3.5 w-3.5" />
-        Đang chờ xử lý...
+        Đã hết hạn duyệt
       </span>
     );
   }
 
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
   const isUrgent = seconds < 300; // < 5 mins
 
   return (
@@ -69,7 +84,7 @@ function CountdownBadge({ expiresAt }: { expiresAt: string }) {
       }`}
     >
       <Clock className="h-3.5 w-3.5" />
-      {String(m).padStart(2, "0")}:{String(s).padStart(2, "0")}
+      {formatCountdown(seconds)}
     </span>
   );
 }
@@ -85,6 +100,7 @@ export function PendingApprovalTable({
   onApproveClick,
   onRejectClick,
   showBranchColumn = true,
+  onExpired,
 }: PendingApprovalTableProps) {
   if (isLoading && approvals.length === 0) {
     return (
@@ -196,7 +212,7 @@ export function PendingApprovalTable({
 
                   {/* Expiration Countdown */}
                   <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                    <CountdownBadge expiresAt={b.approvalExpiresAt} />
+                    <CountdownBadge expiresAt={b.approvalExpiresAt} onExpired={onExpired} />
                   </td>
 
                   {/* Actions */}

@@ -149,6 +149,8 @@ export function usePendingApprovals(options: UsePendingApprovalsOptions = {}) {
     isLoading,
     error,
     refetch: () => loadApprovals(true),
+    // Tải lại âm thầm (không bật cờ đang tải), dùng khi một đơn vừa hết hạn duyệt
+    reload: () => loadApprovals(false),
   };
 }
 

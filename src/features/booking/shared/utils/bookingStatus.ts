@@ -220,24 +220,26 @@ export function getCancelSourceText(
 }
 
 /**
- * Shared cancellation reason label mapped to BE BookingCancelReason enum (contract §2.2).
+ * Staff-facing cancellation reason label mapped to BE BookingCancelReason enum (contract §2.2).
+ * Nói về khách ở ngôi thứ ba; câu viết cho khách nằm ở customer/utils/bookingStatus.ts.
  */
-export function getCancelReasonText(reason?: CancelReason | string | null): string | null {
+export function getStaffCancelReasonText(reason?: CancelReason | string | null): string | null {
   if (!reason) return null;
   switch (reason.toUpperCase()) {
     case 'PAYMENT_EXPIRED':
       return 'Hết hạn thanh toán';
     case 'APPROVAL_EXPIRED':
-      return 'Chi nhánh chưa xác nhận kịp, bạn chưa bị trừ tiền';
-    case 'SYSTEM_CLEANUP':
-      return 'Đơn chưa hoàn tất, sân đã được trả lại';
-    case 'POLICY_REJECTED':
+      return 'Hết hạn duyệt (Quản lý chưa duyệt kịp)';
     case 'APPROVAL_REJECTED':
-      return 'Không được nhận';
+      return 'Quản lý từ chối';
+    case 'POLICY_REJECTED':
+      return 'Hệ thống từ chối đặt sân (chính sách cọc)';
     case 'CUSTOMER_CANCELLED':
-      return 'Bạn đã hủy';
+      return 'Khách hủy';
     case 'STAFF_CANCELLED':
-      return 'Chi nhánh đã hủy';
+      return 'Nhân viên hủy';
+    case 'SYSTEM_CLEANUP':
+      return 'Hệ thống dọn đơn dở dang';
     default:
       return reason;
   }
@@ -298,6 +300,19 @@ export function getStaffDepositSummary(
     return null;
   }
 
+  // Cọc 0 % (TADSS hoặc Quản lý duyệt 0 %): không có khoản cọc nào, không được hiện "Cọc phải trả 0 đ" hay "Đã cọc 0 đ" (F19).
+  if (booking.depositAmount === 0) {
+    return {
+      isPaid: false,
+      depositLabel: 'Không thu cọc, thu toàn bộ tại quầy',
+      depositAmount: 0,
+      rateLabel: '',
+      sourceLabel: booking.depositSource ? getDepositSourceText(booking.depositSource) : null,
+      remainingLabel: null,
+      remainingAmount: null,
+    };
+  }
+
   const paymentStatusValue = toInvoicePaymentStatusValue(booking.paymentStatus);
   const isUnpaid = paymentStatusValue === InvoicePaymentStatus.UNPAID;
   const rateLabel = formatDepositPercent(booking.depositRate);
@@ -329,3 +344,40 @@ export function getStaffDepositSummary(
   };
 }
 
+
+export interface RefundDisplay {
+  /** Đang chờ nhân viên xác nhận hoàn tiền mặt (số "Cần hoàn"). */
+  pending: number;
+  /** Đã hoàn xong trước đó. */
+  completed: number;
+  /** Tổng mọi khoản hoàn (khớp refundAmount của BE). */
+  total: number;
+}
+
+/**
+ * Tách số tiền hoàn của đơn thành "đang chờ" và "đã hoàn" (F1). BE trả refundAmount = tổng mọi khoản hoàn,
+ * pendingRefundAmount = phần chưa xác nhận; 0 / null / undefined đều nghĩa là không có gì.
+ * Trường pendingRefundAmount vắng (BE cũ) thì không đoán: chỉ coi cả khoản là đang chờ khi đơn đang "Chờ hoàn tiền",
+ * còn lại coi là không có khoản chờ để không bao giờ bắt nhân viên hoàn lại khoản đã trả.
+ */
+export function getRefundDisplay(
+  booking: Pick<BookingDto, 'status'> & { refundAmount?: number | null; pendingRefundAmount?: number | null },
+): RefundDisplay {
+  const total = Math.max(0, booking.refundAmount ?? 0);
+  const rawPending =
+    booking.pendingRefundAmount !== undefined
+      ? booking.pendingRefundAmount ?? 0
+      : booking.status === 'CANCELLED_PENDING_REFUND'
+        ? total
+        : 0;
+  const pending = Math.min(total, Math.max(0, rawPending));
+  return { pending, completed: total - pending, total };
+}
+
+/**
+ * Câu báo khách cách nhận tiền hoàn: luôn bằng tiền mặt tại chi nhánh đặt sân (không chuyển khoản, không hẹn ngày).
+ */
+export function getCashRefundNotice(branchName?: string | null): string {
+  const name = branchName?.trim();
+  return `Vui lòng đến chi nhánh ${name || 'đã đặt sân'} để nhận tiền hoàn bằng tiền mặt.`;
+}

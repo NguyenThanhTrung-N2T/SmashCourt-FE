@@ -19,10 +19,12 @@ import {
   formatTime,
   getCourtTotal,
   getCancelSourceText,
-  getCancelReasonText,
+  getStaffCancelReasonText,
   getStaffDepositSummary,
+  getRefundDisplay,
 } from '../../utils/bookingStatus';
 import { formatDate, formatDateTime } from '@/src/shared/utils/date';
+import { getStaffDeadlineLines, shouldShowApprovalDeadline } from '../../utils/bookingDeadline';
 import { canAddService } from '@/src/features/booking/shared/utils/bookingRules';
 import { BookingAddServiceModal } from './BookingAddServiceModal';
 
@@ -341,19 +343,27 @@ export function BookingDetailDrawer({
                 })()}
 
                 {/* Refund Amount - Show only for cancelled bookings with refund */}
-                {booking.refundAmount !== null && booking.refundAmount !== undefined && 
-                 (booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') && (
+                {(booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') &&
+                 getRefundDisplay(booking).total > 0 && (
                   <>
                     <div className="border-t border-border pt-2 flex justify-between">
-                      <span className="font-bold text-foreground">Số tiền hoàn lại</span>
+                      <span className="font-bold text-foreground">
+                        {booking.status === 'CANCELLED_REFUNDED' ? 'Số tiền hoàn lại' : 'Cần hoàn'}
+                      </span>
                       <span className={`text-lg font-extrabold ${
                         booking.status === 'CANCELLED_REFUNDED' 
                           ? 'text-green-600' 
                           : 'text-orange-500'
                       }`}>
-                        {formatCurrency(booking.refundAmount)}
+                        {formatCurrency(booking.status === 'CANCELLED_REFUNDED' ? getRefundDisplay(booking).total : getRefundDisplay(booking).pending)}
                       </span>
                     </div>
+                    {booking.status === 'CANCELLED_PENDING_REFUND' && getRefundDisplay(booking).completed > 0 && (
+                      <div className="flex justify-between text-xs text-muted">
+                        <span>Đã hoàn trước đó</span>
+                        <span>{formatCurrency(getRefundDisplay(booking).completed)}</span>
+                      </div>
+                    )}
                     {booking.status === 'CANCELLED_PENDING_REFUND' && (
                       <div className="bg-orange-50 border border-orange-200 rounded-lg p-3">
                         <p className="text-xs text-orange-800">
@@ -375,7 +385,7 @@ export function BookingDetailDrawer({
           )}
 
           {/* Approval / TADSS Info */}
-          {(booking.status === 'PENDING_APPROVAL' || Boolean(booking.approvalReasonCode) || Boolean(booking.approvalExpiresAt)) && (
+          {(booking.status === 'PENDING_APPROVAL' || Boolean(booking.approvalReasonCode)) && (
             <section className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 space-y-3 shadow-xs">
               <h3 className="text-sm font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wide flex items-center gap-2">
                 <Warning className="h-4 w-4" />
@@ -400,7 +410,8 @@ export function BookingDetailDrawer({
                     </ul>
                   </div>
                 )}
-                {booking.approvalExpiresAt && (
+                {/* BE giữ approvalExpiresAt sau khi duyệt / từ chối: chỉ là hạn duyệt khi đơn còn chờ duyệt (F19) */}
+                {shouldShowApprovalDeadline(booking) && booking.approvalExpiresAt && (
                   <div>
                     <span className="text-xs text-muted block mb-0.5">Thời hạn duyệt cọc</span>
                     <span className="text-xs font-medium text-foreground">
@@ -409,6 +420,18 @@ export function BookingDetailDrawer({
                   </div>
                 )}
               </div>
+            </section>
+          )}
+
+          {/* Hạn thanh toán cọc của đơn đang chờ thanh toán (F19) */}
+          {booking.status === 'PENDING' && getStaffDeadlineLines(booking).length > 0 && (
+            <section className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 space-y-2 shadow-xs">
+              {getStaffDeadlineLines(booking).map((line) => (
+                <div key={line.label} className="flex items-center justify-between text-sm">
+                  <span className="text-xs text-muted">{line.label}</span>
+                  <span className="text-xs font-semibold text-foreground">{line.value}</span>
+                </div>
+              ))}
             </section>
           )}
 
@@ -446,7 +469,7 @@ export function BookingDetailDrawer({
                   <div className="col-span-2">
                     <span className="text-xs text-muted block mb-0.5">Lý do hủy</span>
                     <span className="text-xs font-medium text-foreground">
-                      {getCancelReasonText(booking.cancelReason)}
+                      {getStaffCancelReasonText(booking.cancelReason)}
                     </span>
                   </div>
                 )}

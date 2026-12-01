@@ -210,7 +210,8 @@ export interface BookingDto {
 
   courts: BookingCourtDto[];
   services: BookingServiceDto[];
-  refundAmount: number | null;
+  refundAmount: number | null; // tổng MỌI khoản hoàn (kể cả đã hoàn xong); 0 = có thanh toán nhưng chưa có khoản hoàn, null = chưa có hóa đơn
+  pendingRefundAmount: number | null; // phần đang chờ nhân viên xác nhận hoàn tiền mặt (F1); cùng quy ước 0 / null
 
   // Phase 6: Deposit & Approval fields (contract §2.2)
   depositRate: number | null;

@@ -8,16 +8,39 @@ import {
   BookingStatus,
   InvoicePaymentStatus,
   type BookingDto,
+  type CancelReason,
 } from "../../shared/types/booking.types";
 import {
-  getCancelReasonText,
   toBookingStatusValue,
   toInvoicePaymentStatusValue,
   type BookingStatusInput,
   type InvoicePaymentStatusInput,
 } from "../../shared/utils/bookingStatus";
 
-export { getCancelReasonText };
+/**
+ * Customer-facing cancellation reason label mapped to BE BookingCancelReason enum (contract §2.2).
+ * Câu nói với khách (có "bạn"); màn nhân viên dùng getStaffCancelReasonText ở shared/utils/bookingStatus.ts.
+ */
+export function getCancelReasonText(reason?: CancelReason | string | null): string | null {
+  if (!reason) return null;
+  switch (reason.toUpperCase()) {
+    case "PAYMENT_EXPIRED":
+      return "Hết hạn thanh toán";
+    case "APPROVAL_EXPIRED":
+      return "Chi nhánh chưa xác nhận kịp, bạn chưa bị trừ tiền";
+    case "SYSTEM_CLEANUP":
+      return "Đơn chưa hoàn tất, sân đã được trả lại";
+    case "POLICY_REJECTED":
+    case "APPROVAL_REJECTED":
+      return "Không được nhận";
+    case "CUSTOMER_CANCELLED":
+      return "Bạn đã hủy";
+    case "STAFF_CANCELLED":
+      return "Chi nhánh đã hủy";
+    default:
+      return reason;
+  }
+}
 
 export interface StatusConfig {
   label: string;

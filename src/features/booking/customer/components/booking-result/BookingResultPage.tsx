@@ -22,24 +22,21 @@ import { SignalREvents } from "@/src/lib/signalr-events";
 import { fetchCustomerBookingById, cancelCustomerBooking } from "@/src/api/booking.api";
 import { retryBookingPayment } from "@/src/api/payment.api";
 import { AuthApiError } from "@/src/api/core";
-import { formatCurrency, parseBackendDateVN } from "@/src/shared/utils/date";
+import { formatCurrency } from "@/src/shared/utils/date";
+import {
+  EXPIRY_RELOAD_OFFSETS_MS,
+  formatCountdown,
+  getApprovalCountdownText,
+  getSecondsRemaining,
+} from "@/src/features/booking/shared/utils/bookingDeadline";
 import {
   getCancelSourceText,
   getCancelReasonText,
 } from "@/src/features/booking/customer/utils/bookingStatus";
+import { chooseRetryAction, resolveRetryPaymentError } from "@/src/features/booking/customer/utils/retryPayment";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type { BookingDto, OnlineBookingResponse } from "@/src/features/booking/shared/types/booking.types";
 import type { BookingApprovalResolvedEvent } from "@/src/features/booking-approval/shared/types/booking-approval.types";
-
-/**
- * Format remaining seconds into MM:ss
- */
-function formatCountdown(seconds: number): string {
-  if (seconds <= 0) return "00:00";
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 export function BookingResultPage() {
   const router = useRouter();
@@ -61,6 +58,8 @@ export function BookingResultPage() {
   const [showCancelDialog, setShowCancelDialog] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isRetryingPayment, startRetryTransition] = useTransition();
+  // BE báo hết giữ chỗ khi thanh toán lại: đổi nút trả cọc thành "Đặt sân mới"
+  const [suggestRebook, setSuggestRebook] = useState(false);
 
   // Load initial response from sessionStorage
   useEffect(() => {
@@ -136,12 +135,23 @@ export function BookingResultPage() {
       }
     };
 
+    // Job của BE hủy đơn hết hạn (BookingExpired) hoặc đơn bị hủy (BookingCancelled): tải lại để thấy trạng thái thật
+    const handleBookingEnded = (event: { bookingId?: string }) => {
+      if (event.bookingId === bookingId) {
+        loadBooking(bookingId, false);
+      }
+    };
+
     connection.on(SignalREvents.BOOKING_APPROVAL_RESOLVED, handleApprovalResolved);
     connection.on(SignalREvents.PAYMENT_SUCCESS, handlePaymentSuccess);
+    connection.on(SignalREvents.BOOKING_EXPIRED, handleBookingEnded);
+    connection.on(SignalREvents.BOOKING_CANCELLED, handleBookingEnded);
 
     return () => {
       connection.off(SignalREvents.BOOKING_APPROVAL_RESOLVED, handleApprovalResolved);
       connection.off(SignalREvents.PAYMENT_SUCCESS, handlePaymentSuccess);
+      connection.off(SignalREvents.BOOKING_EXPIRED, handleBookingEnded);
+      connection.off(SignalREvents.BOOKING_CANCELLED, handleBookingEnded);
     };
   }, [connection, bookingId, loadBooking, showToast]);
 
@@ -153,12 +163,8 @@ export function BookingResultPage() {
       return;
     }
 
-    const targetDate = parseBackendDateVN(effectiveExpiresAt);
-    if (!targetDate) return;
-
     const updateTimer = () => {
-      const diff = Math.floor((targetDate.getTime() - Date.now()) / 1000);
-      setRemainingPaymentSeconds(Math.max(0, diff));
+      setRemainingPaymentSeconds(getSecondsRemaining(effectiveExpiresAt, Date.now()));
     };
 
     updateTimer();
@@ -174,12 +180,8 @@ export function BookingResultPage() {
       return;
     }
 
-    const targetDate = parseBackendDateVN(effectiveApprovalExpiresAt);
-    if (!targetDate) return;
-
     const updateTimer = () => {
-      const diff = Math.floor((targetDate.getTime() - Date.now()) / 1000);
-      setRemainingApprovalSeconds(Math.max(0, diff));
+      setRemainingApprovalSeconds(getSecondsRemaining(effectiveApprovalExpiresAt, Date.now()));
     };
 
     updateTimer();
@@ -187,36 +189,65 @@ export function BookingResultPage() {
     return () => clearInterval(interval);
   }, [effectiveApprovalExpiresAt]);
 
-  // Handle Pay Deposit Click (with paymentLinkExpiresAt check & auto retry)
+  // Hạn duyệt (đơn chờ duyệt) hoặc hạn thanh toán (đơn chờ thanh toán) về 0: tải lại đơn ngay, rồi thêm tối đa 2 lần
+  // theo EXPIRY_RELOAD_OFFSETS_MS (job hủy của BE chạy mỗi phút). Đơn đổi trạng thái thì effect dọn timer; rời trang cũng dọn timer.
+  const statusForExpiry = booking?.status || initialResponse?.status || "PENDING";
+  const isAwaitingExpiry =
+    (statusForExpiry === "PENDING_APPROVAL" && remainingApprovalSeconds === 0) ||
+    (statusForExpiry === "PENDING" && remainingPaymentSeconds === 0);
+  useEffect(() => {
+    if (!isAwaitingExpiry || !bookingId) return;
+
+    const timers = EXPIRY_RELOAD_OFFSETS_MS.map((offsetMs) =>
+      setTimeout(() => loadBooking(bookingId, false), offsetMs),
+    );
+
+    return () => {
+      timers.forEach(clearTimeout);
+    };
+  }, [isAwaitingExpiry, bookingId, loadBooking]);
+
+  // Handle Pay Deposit Click: tải mới đơn rồi mới chọn dùng lại link lúc đặt hay lấy link mới (F3).
   const handlePayDeposit = () => {
     const targetBookingId = booking?.id || initialResponse?.bookingId;
     if (!targetBookingId) return;
 
     startRetryTransition(async () => {
       try {
-        const linkExpiresAt = initialResponse?.paymentLinkExpiresAt;
-        const isLinkExpired = linkExpiresAt
-          ? (parseBackendDateVN(linkExpiresAt)?.getTime() ?? 0) <= Date.now()
-          : false;
-
-        const currentPaymentUrl = initialResponse?.paymentUrl;
-
-        // If link expired or not available, call retry-payment to generate a fresh one
-        if (isLinkExpired || !currentPaymentUrl) {
-          const fresh = await retryBookingPayment(targetBookingId);
-          if (fresh.paymentUrl) {
-            window.location.href = fresh.paymentUrl;
-            return;
-          }
-        } else if (currentPaymentUrl) {
-          window.location.href = currentPaymentUrl;
+        // Link lưu lúc đặt có thể đã thanh toán thất bại hoặc đơn đã đổi trạng thái: chỉ tin trạng thái vừa tải từ BE.
+        const latest = await fetchCustomerBookingById(targetBookingId);
+        setBooking(latest);
+        if (latest.status !== "PENDING") {
+          showToast("warning", "Trạng thái đơn đã thay đổi, vui lòng xem lại thông tin đơn.");
           return;
         }
 
+        const action = chooseRetryAction({
+          bookingStatus: latest.status,
+          paymentUrl: initialResponse?.paymentUrl,
+          paymentLinkExpiresAt: initialResponse?.paymentLinkExpiresAt,
+          nowMs: Date.now(),
+        });
+
+        if (action === "USE_EXISTING_LINK" && initialResponse?.paymentUrl) {
+          window.location.href = initialResponse.paymentUrl;
+          return;
+        }
+
+        const fresh = await retryBookingPayment(targetBookingId);
+        if (fresh.paymentUrl) {
+          window.location.href = fresh.paymentUrl;
+          return;
+        }
+
+        // Đơn không còn PENDING hoặc BE không trả link: tải lại để hiện trạng thái thật
         showToast("error", "Không thể lấy link thanh toán. Vui lòng thử lại sau.");
+        loadBooking(targetBookingId, false);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Lỗi khi tạo lại link thanh toán";
-        showToast("error", msg);
+        const resolution = resolveRetryPaymentError(err);
+        showToast("error", resolution.message);
+        if (resolution.shouldReload) loadBooking(targetBookingId, false);
+        if (resolution.suggestRebook) setSuggestRebook(true);
       }
     });
   };
@@ -438,13 +469,17 @@ export function BookingResultPage() {
 
               {remainingApprovalSeconds !== null && (
                 <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 text-center">
-                  <div className="flex items-center justify-center gap-2 text-sky-600 font-medium">
-                    <Hourglass className="h-5 w-5" />
-                    <span>Thời hạn quản lý xử lý:</span>
-                    <span className="font-mono text-xl font-bold tracking-wider">
-                      {remainingApprovalSeconds > 0 ? formatCountdown(remainingApprovalSeconds) : "Đang chờ xử lý..."}
-                    </span>
-                  </div>
+                  {remainingApprovalSeconds > 0 ? (
+                    <div className="flex items-center justify-center gap-2 text-sky-600 font-medium">
+                      <Hourglass className="h-5 w-5" />
+                      <span>Thời hạn quản lý xử lý:</span>
+                      <span className="font-mono text-xl font-bold tracking-wider">
+                        {getApprovalCountdownText(remainingApprovalSeconds)}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-medium text-sky-700">{getApprovalCountdownText(0)}</p>
+                  )}
                 </div>
               )}
             </div>
@@ -458,7 +493,19 @@ export function BookingResultPage() {
 
           {/* Action Buttons */}
           <div className="flex flex-col gap-3 pt-2">
-            {currentStatus === "PENDING" && remainingPaymentSeconds !== 0 && (
+            {currentStatus === "PENDING" && suggestRebook && (
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full text-base font-semibold"
+                leftIcon={<ArrowRight className="h-5 w-5" />}
+                onClick={() => router.push("/bookings/new")}
+              >
+                Đặt sân mới
+              </Button>
+            )}
+
+            {currentStatus === "PENDING" && !suggestRebook && remainingPaymentSeconds !== 0 && (
               <Button
                 variant="primary"
                 size="lg"

@@ -59,7 +59,7 @@ export async function withRetry<T>(
       // Don't retry on validation errors or client errors
       if (error && typeof error === 'object' && 'code' in error) {
         const code = (error as { code: string }).code;
-        if (code === 'VALIDATION_ERROR' || code === 'INSUFFICIENT_PERMISSIONS') {
+        if (code === 'VALIDATION_ERROR' || code === 'FORBIDDEN') {
           throw error;
         }
       }
