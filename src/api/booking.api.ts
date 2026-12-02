@@ -32,6 +32,7 @@ function appendBookingListParams(params: URLSearchParams, query: BookingListQuer
   if (query.fromDate) params.append("fromDate", query.fromDate);
   if (query.toDate) params.append("toDate", query.toDate);
   if (query.customerKeyword) params.append("customerKeyword", query.customerKeyword);
+  if (query.bookingCode) params.append("bookingCode", query.bookingCode);
   if (query.sortBy) params.append("sortBy", query.sortBy);
   if (query.sortOrder) params.append("sortOrder", query.sortOrder);
 }

@@ -26,6 +26,7 @@ import {
   getAuthFieldError,
   authFetch,
   authProtectedFetch,
+  refreshAccessToken,
   withResponseMeta,
 } from "./core";
 
@@ -104,12 +105,14 @@ export async function authChangePasswordWithTempToken(
   };
 }
 
-export async function authRefresh() {
-  const response = await authFetch<{ accessToken: string }>(`/api/auth/refresh`, {
-    method: "POST",
-  });
-
-  return withResponseMeta(response);
+/**
+ * POST /api/auth/refresh
+ * Dùng chung lời gọi refresh một-lần của apiClient (F22): RoleGuard, HomeGateClient và request tự refresh
+ * khi tải lại trang không còn gửi song song hai lần cùng một refresh token.
+ */
+export async function authRefresh(): Promise<{ accessToken: string }> {
+  const accessToken = await refreshAccessToken();
+  return { accessToken };
 }
 
 export async function authLogout() {

@@ -6,7 +6,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Receipt, CalendarBlank, MapPin, User, Phone, Clock, Tag, X, ArrowLeft, CreditCard } from "@phosphor-icons/react";
 import { Modal } from "@/src/shared/components/ui/Modal";
 import { Badge } from "@/src/shared/components/ui/Badge";
@@ -27,7 +27,13 @@ import {
   formatTime,
   canCancelBooking,
   calculateRefundInfo,
+  getCancelSourceText,
+  getCancelReasonText,
+  getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
+import { formatDepositPercent, getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
+import { getCustomerPendingApprovalNotice } from "../../../shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "../../../shared/hooks/useSecondsRemaining";
 
 interface BookingDetailModalProps {
   isOpen: boolean;
@@ -36,6 +42,8 @@ interface BookingDetailModalProps {
   isLoading: boolean;
   error: string | null;
   onCancelSuccess?: () => void;
+  /** Tải lại chi tiết đơn (và danh sách) khi thanh toán lại báo trạng thái đơn đã đổi. */
+  onReload?: () => void;
 }
 
 export function BookingDetailModal({
@@ -45,11 +53,21 @@ export function BookingDetailModal({
   isLoading,
   error,
   onCancelSuccess,
+  onReload,
 }: BookingDetailModalProps) {
   const [showCancelConfirmation, setShowCancelConfirmation] = useState(false);
   const { cancelBooking, isLoading: isCancelling, error: cancelError } = useCancelBooking();
   const { policies, isLoading: isPoliciesLoading } = useCancelPolicies();
-  const { retryPayment, isLoading: isRetryingPayment, error: paymentError } = useRetryPayment();
+  const { retryPayment, isLoading: isRetryingPayment, error: paymentError, errorMeta } = useRetryPayment();
+
+  // Thanh toán lại lỗi do đơn vừa đổi trạng thái (BAD_REQUEST, CONFLICT, hết giữ chỗ): tải lại để hiện trạng thái thật
+  useEffect(() => {
+    if (errorMeta?.shouldReload) onReload?.();
+  }, [errorMeta, onReload]);
+
+  // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (khách chưa bị trừ tiền)
+  const awaitingApprovalDeadline = booking?.status === "PENDING_APPROVAL" ? booking.approvalExpiresAt : null;
+  const isApprovalExpired = useSecondsRemaining(awaitingApprovalDeadline) === 0;
 
   const handleCancelClick = () => {
     setShowCancelConfirmation(true);
@@ -63,12 +81,14 @@ export function BookingDetailModal({
     if (!booking?.id) return;
 
     const result = await retryPayment(booking.id || "");
+    if (!result) return;
 
-    if (result) {
-      // Redirect to payment URL
+    if (result.status === "PENDING" && result.paymentUrl) {
       window.location.href = result.paymentUrl;
+      return;
     }
-    // Error is handled by the hook and displayed via paymentError state
+
+    onClose();
   };
 
   const handleCancelConfirm = async () => {
@@ -139,6 +159,17 @@ export function BookingDetailModal({
                   {getBookingStatusConfig(booking.status).label}
                 </Badge>
               </div>
+
+              {/* Chờ chi nhánh duyệt mức cọc (F19): chưa bị trừ tiền, hủy được ở nút cuối trang */}
+              {(() => {
+                const approvalNotice = getCustomerPendingApprovalNotice(booking, isApprovalExpired);
+                if (!approvalNotice) return null;
+                return (
+                  <Alert variant="info" title={approvalNotice.title}>
+                    <p className="text-xs">{approvalNotice.message}</p>
+                  </Alert>
+                );
+              })()}
 
               <Divider />
 
@@ -312,6 +343,27 @@ export function BookingDetailModal({
                       {formatCurrency(finalTotal)}
                     </span>
                   </div>
+
+                  {booking.depositRate !== null && booking.depositAmount !== null && (
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted">
+                        {booking.paymentStatus === "UNPAID" ? "Tiền cọc phải trả" : "Tiền cọc đã trả"} ({formatDepositPercent(booking.depositRate)})
+                      </span>
+                      <span className="font-semibold text-primary">
+                        {formatCurrency(booking.depositAmount)}
+                      </span>
+                    </div>
+                  )}
+
+                  {booking.remainingAmount !== null && booking.remainingAmount > 0 && (
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted">Còn lại thu tại quầy</span>
+                      <span className="font-semibold text-foreground">
+                        {formatCurrency(booking.remainingAmount)}
+                      </span>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted">Trạng thái thanh toán</span>
                     <Badge
@@ -322,25 +374,35 @@ export function BookingDetailModal({
                     </Badge>
                   </div>
 
-                  {/* Refund Amount - Show only for cancelled bookings with refund */}
-                  {booking.refundAmount !== null && booking.refundAmount !== undefined &&
-                    (booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') && (
+                  {/* Hoàn tiền (F1): tách khoản đã hoàn và khoản đang chờ nhận tại chi nhánh, không hiện dòng 0 */}
+                  {(booking.status === 'CANCELLED_REFUNDED' || booking.status === 'CANCELLED_PENDING_REFUND') && (() => {
+                    const refund = getRefundDisplay(booking);
+                    if (refund.completed <= 0 && refund.pending <= 0) return null;
+                    return (
                       <>
                         <Divider />
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-foreground">Số tiền hoàn lại</span>
-                          <span className={`text-xl font-bold ${booking.status === 'CANCELLED_REFUNDED'
-                              ? 'text-green-600'
-                              : 'text-orange-500'
-                            }`}>
-                            {formatCurrency(booking.refundAmount)}
-                          </span>
-                        </div>
+                        {refund.completed > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-foreground">Đã hoàn</span>
+                            <span className="text-xl font-bold text-green-600">
+                              {formatCurrency(refund.completed)}
+                            </span>
+                          </div>
+                        )}
+                        {refund.pending > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-foreground">Đang chờ hoàn tại chi nhánh</span>
+                            <span className="text-xl font-bold text-orange-500">
+                              {formatCurrency(refund.pending)}
+                            </span>
+                          </div>
+                        )}
                       </>
-                    )}
+                    );
+                  })()}
                   {booking.status === 'CANCELLED_PENDING_REFUND' && (
                     <p className="text-xs">
-                      Đơn đã hủy. Nhân viên sẽ xác nhận và hoàn tiền trong vòng 3-5 ngày làm việc.
+                      Đơn đã hủy. {getCashRefundNotice(booking.branchName)}
                     </p>
                   )}
                   {booking.status === 'CANCELLED_REFUNDED' && (
@@ -381,6 +443,33 @@ export function BookingDetailModal({
                 </>
               )}
 
+              {/* Cancellation Details */}
+              {booking.status.startsWith("CANCELLED") && (
+                <>
+                  <Divider />
+                  <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-4 space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-red-600">
+                      Thông tin hủy đơn
+                    </h3>
+                    <div className="text-sm space-y-1">
+                      <p className="text-foreground">
+                        <span className="text-muted">Người hủy: </span>
+                        <span className="font-medium">{getCancelSourceText(booking.cancelSource)}</span>
+                        {booking.cancelledAt && (
+                          <span className="text-muted ml-2">({formatDateTime(booking.cancelledAt)})</span>
+                        )}
+                      </p>
+                      {getCancelReasonText(booking.cancelReason) && (
+                        <p className="text-foreground">
+                          <span className="text-muted">Lý do: </span>
+                          <span className="font-medium">{getCancelReasonText(booking.cancelReason)}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+
               {/* Timestamps & Pay Now Button */}
               <Divider />
               <div className="flex items-center justify-between gap-4">
@@ -388,8 +477,8 @@ export function BookingDetailModal({
                   {booking.createdAt && (
                     <p>Tạo lúc: {formatDateTime(booking.createdAt)}</p>
                   )}
-                  {booking.expiresAt && (
-                    <p>Hết hạn lúc: {formatDateTime(booking.expiresAt)}</p>
+                  {booking.status === "PENDING" && booking.expiresAt && (
+                    <p>Hạn thanh toán cọc: {formatDateTime(booking.expiresAt)}</p>
                   )}
                 </div>
 
@@ -403,7 +492,7 @@ export function BookingDetailModal({
                     leftIcon={!isRetryingPayment ? <CreditCard className="h-4 w-4" /> : undefined}
                     className="shrink-0"
                   >
-                    {isRetryingPayment ? "Đang xử lý..." : "Thanh toán ngay"}
+                    {isRetryingPayment ? "Đang xử lý..." : "Thanh toán cọc"}
                   </Button>
                 )}
               </div>
@@ -419,7 +508,7 @@ export function BookingDetailModal({
               )}
 
               {/* Cancel Button */}
-              {canCancelBooking(booking.status) && (
+              {canCancelBooking(booking.status, booking.bookingDate, booking.courts[0]?.startTime) && (
                 <>
                   <Divider />
                   <div className="flex justify-end gap-3">
@@ -440,15 +529,15 @@ export function BookingDetailModal({
 
         {/* Cancel Confirmation View */}
         {booking && !isLoading && !error && showCancelConfirmation && (() => {
-          const finalTotal = booking.finalTotal ?? booking.finalTotal ?? 0;
           const firstCourt = booking.courts[0];
+          const paidAmount = getPaidAmountForRefund(booking);
 
-          // Calculate refund info using dynamic policies
+          // Calculate refund info using dynamic policies on paidAmount (contract §3.4, R-1, V4)
           const refundInfo = firstCourt
             ? calculateRefundInfo(
               booking.bookingDate,
               firstCourt.startTime,
-              finalTotal,
+              paidAmount,
               policies
             )
             : { refundPercent: 0, refundAmount: 0, canCancel: false };
@@ -515,12 +604,20 @@ export function BookingDetailModal({
                 <div className="rounded-lg border-2 border-border bg-surface-2 p-4">
                   <h3 className="font-bold text-foreground mb-3">Thông tin hoàn tiền</h3>
 
-                  {refundInfo.refundAmount > 0 ? (
+                  {paidAmount <= 0 ? (
+                    <p className="text-sm text-muted">
+                      Đơn đặt sân chưa thanh toán nên không phát sinh khoản hoàn tiền.
+                    </p>
+                  ) : policies.length === 0 ? (
+                    <p className="text-sm text-muted">
+                      Không thể tải chính sách hoàn tiền để xem trước. Số tiền hoàn thực tế sẽ được tính theo chính sách hiện hành của chi nhánh.
+                    </p>
+                  ) : refundInfo.refundAmount > 0 ? (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-sm text-muted">Tổng tiền đã thanh toán</span>
+                        <span className="text-sm text-muted">Số tiền đã thanh toán</span>
                         <span className="font-semibold text-foreground">
-                          {formatCurrency(finalTotal)}
+                          {formatCurrency(paidAmount)}
                         </span>
                       </div>
 
@@ -540,7 +637,7 @@ export function BookingDetailModal({
 
                       <Alert variant="info" className="mt-3">
                         <p className="text-xs">
-                          * Nhân viên sẽ xác nhận và hoàn tiền trong vòng 3-5 ngày làm việc
+                          * Khoản tiền hoàn lại sẽ được chi trả bằng tiền mặt tại chi nhánh đặt sân.
                         </p>
                       </Alert>
                     </div>

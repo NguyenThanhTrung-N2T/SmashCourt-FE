@@ -17,6 +17,7 @@ export {
   toUrl,
   authFetch,
   authProtectedFetch,
+  refreshAccessToken,
 } from "./apiClient";
 
 // Response parsing

@@ -4,7 +4,7 @@
  * Displays a booking summary card in the booking history list.
  */
 "use client"
-import { CalendarBlank, Clock, MapPin, Receipt, CreditCard, Circle } from "@phosphor-icons/react";
+import { CalendarBlank, MapPin, Receipt, CreditCard, Circle, Hourglass } from "@phosphor-icons/react";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Button } from "@/src/shared/components/ui/Button";
 import type { BookingDto } from "../../../shared/types/booking.types";
@@ -15,6 +15,8 @@ import {
   formatTime,
 } from "../../utils/bookingStatus";
 import { getCourtTotal } from "../../../shared/utils/bookingStatus";
+import { getCustomerPendingApprovalNotice } from "../../../shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "../../../shared/hooks/useSecondsRemaining";
 
 interface BookingCardProps {
   booking: BookingDto;
@@ -28,10 +30,20 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
   const finalTotal = booking.finalTotal ?? booking.finalTotal;
   const paymentStatus = booking.paymentStatus;
 
-  // Check if payment is pending (UNPAID = 0) and booking is pending
+  // Hạn thanh toán về 0 ⇒ ẩn nút thanh toán (đồng hồ dùng chung, F11)
+  const isExpired = useSecondsRemaining(booking.expiresAt) === 0;
+
+  // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (job của BE sẽ hủy đơn, khách chưa bị trừ tiền)
+  const isAwaitingApproval = booking.status === 'PENDING_APPROVAL';
+  const isApprovalExpired = useSecondsRemaining(isAwaitingApproval ? booking.approvalExpiresAt : null) === 0;
+
+  const approvalNotice = getCustomerPendingApprovalNotice(booking, isApprovalExpired);
+
+  // Check if payment is pending (UNPAID) and booking is PENDING before expiration
   const isPendingPayment =
     paymentStatus === 'UNPAID' &&
-    booking.status === 'PENDING';
+    booking.status === 'PENDING' &&
+    !isExpired;
 
   return (
     <div className="flex h-full flex-col rounded-xl border-2 border-border bg-surface-1 p-4 shadow-sm transition-all hover:shadow-md">
@@ -59,6 +71,17 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
           <span className="text-muted">{formatDate(booking.bookingDate)}</span>
         </div>
       </div>
+
+      {/* Chờ chi nhánh duyệt mức cọc (F19) */}
+      {approvalNotice && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
+          <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-sky-500" />
+          <div className="space-y-0.5">
+            <p className="font-semibold text-foreground">{approvalNotice.title}</p>
+            <p className="text-xs text-muted">{approvalNotice.message}</p>
+          </div>
+        </div>
+      )}
 
       {/* Courts */}
       <div className="mb-3 rounded-lg bg-surface-2 p-3">
@@ -96,15 +119,37 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
 
       {/* Stick to the bottom */}
       <div className="mt-auto">
-        {/* Total */}
-        <div className="mb-3 flex items-center justify-between border-t-2 border-border pt-3">
-          <div className="flex items-center gap-2">
-            <Receipt className="h-4 w-4 text-muted" />
-            <span className="text-sm font-bold text-muted">Tổng tiền</span>
+        {/* Total & Deposit Breakdown */}
+        <div className="mb-3 border-t-2 border-border pt-3 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-muted" />
+              <span className="text-sm font-bold text-muted">Tổng tiền</span>
+            </div>
+            <span className="text-lg font-bold text-primary">
+              {finalTotal !== undefined ? formatCurrency(finalTotal) : "N/A"}
+            </span>
           </div>
-          <span className="text-lg font-bold text-primary">
-            {finalTotal !== undefined ? formatCurrency(finalTotal) : "N/A"}
-          </span>
+
+          {booking.depositAmount !== null && booking.depositAmount > 0 && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">
+                {booking.paymentStatus === "UNPAID" ? "Cọc phải trả:" : "Đã cọc:"}
+              </span>
+              <span className="font-semibold text-foreground">
+                {formatCurrency(booking.depositAmount)}
+              </span>
+            </div>
+          )}
+
+          {booking.remainingAmount !== null && booking.remainingAmount > 0 && booking.paymentStatus !== "UNPAID" && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted">Thu tại quầy:</span>
+              <span className="font-semibold text-foreground">
+                {formatCurrency(booking.remainingAmount)}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Actions */}
@@ -117,7 +162,7 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
               onClick={() => onPayNow(booking.id || "")}
               leftIcon={<CreditCard className="h-4 w-4" />}
             >
-              Thanh toán
+              Thanh toán cọc
             </Button>
           )}
           <Button

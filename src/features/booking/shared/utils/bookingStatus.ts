@@ -2,8 +2,12 @@ import {
   BookingStatus,
   InvoicePaymentStatus,
   type BookingCourtDto,
+  type BookingDto,
   type BookingStatusKey,
   type BookingStatusValue,
+  type CancelReason,
+  type CancelSource,
+  type DepositSource,
   type InvoicePaymentStatusKey,
   type InvoicePaymentStatusValue,
 } from '@/src/features/booking/shared/types/booking.types';
@@ -68,6 +72,8 @@ export function getBookingStatusLabel(status: BookingStatusInput): string {
   switch (statusValue) {
     case BookingStatus.PENDING:
       return 'Chưa thanh toán';
+    case BookingStatus.PENDING_APPROVAL:
+      return 'Chờ duyệt cọc';
     case BookingStatus.CONFIRMED:
       return 'Đặt tại quầy';
     case BookingStatus.PAID_ONLINE:
@@ -100,6 +106,7 @@ export function getBookingStatusVariant(
     case BookingStatus.CONFIRMED:
     case BookingStatus.PAID_ONLINE:
       return 'info';
+    case BookingStatus.PENDING_APPROVAL:
     case BookingStatus.IN_PROGRESS:
       return 'warning';
     case BookingStatus.COMPLETED:
@@ -190,20 +197,187 @@ export function getCourtDurationMinutes(court: BookingCourtDto): number | null {
   return duration >= 0 ? duration : duration + 24 * 60;
 }
 
-export function formatDate(date: string): string {
-  return new Date(date).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+/**
+ * Staff-facing label for who cancelled the booking (contract §2.2, P6-31).
+ */
+export function getCancelSourceText(
+  source?: CancelSource | string | null,
+  cancelledByName?: string | null,
+): string {
+  if (!source) return '—';
+  switch (source.toUpperCase()) {
+    case 'SYSTEM':
+      return 'Hệ thống';
+    case 'STAFF':
+      return cancelledByName?.trim() || 'Nhân viên';
+    case 'CUSTOMER':
+      return 'Khách hàng';
+    case 'LINK':
+      return 'Khách hàng (link email)';
+    default:
+      return source;
+  }
 }
 
-export function formatDateTime(dateTime: string): string {
-  return new Date(dateTime).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/**
+ * Staff-facing cancellation reason label mapped to BE BookingCancelReason enum (contract §2.2).
+ * Nói về khách ở ngôi thứ ba; câu viết cho khách nằm ở customer/utils/bookingStatus.ts.
+ */
+export function getStaffCancelReasonText(reason?: CancelReason | string | null): string | null {
+  if (!reason) return null;
+  switch (reason.toUpperCase()) {
+    case 'PAYMENT_EXPIRED':
+      return 'Hết hạn thanh toán';
+    case 'APPROVAL_EXPIRED':
+      return 'Hết hạn duyệt (Quản lý chưa duyệt kịp)';
+    case 'APPROVAL_REJECTED':
+      return 'Quản lý từ chối';
+    case 'POLICY_REJECTED':
+      return 'Hệ thống từ chối đặt sân (chính sách cọc)';
+    case 'CUSTOMER_CANCELLED':
+      return 'Khách hủy';
+    case 'STAFF_CANCELLED':
+      return 'Nhân viên hủy';
+    case 'SYSTEM_CLEANUP':
+      return 'Hệ thống dọn đơn dở dang';
+    default:
+      return reason;
+  }
+}
+
+/**
+ * Staff-facing deposit source label mapped to BE DepositSource enum (contract §2.2).
+ */
+export function getDepositSourceText(source?: DepositSource | string | null): string {
+  if (!source) return '—';
+  switch (source.toUpperCase()) {
+    case 'TADSS':
+      return 'Hệ thống (TADSS)';
+    case 'MANAGER':
+      return 'Quản lý chỉ định';
+    case 'FULL_PAYMENT_FALLBACK':
+      return 'Dự phòng cọc 100%';
+    default:
+      return source;
+  }
+}
+
+/**
+ * Format decimal deposit rate (0..1, up to 4 decimals) as percentage up to 2 decimals.
+ * Avoids rounding 0.0715 to "7%" (trap #21).
+ */
+export function formatDepositPercent(depositRate?: number | null): string {
+  if (depositRate == null || !Number.isFinite(depositRate)) return '';
+  const percent = Math.round(depositRate * 10000) / 100;
+  return `${Number(percent.toFixed(2))}%`;
+}
+
+export interface StaffDepositSummary {
+  isPaid: boolean;
+  depositLabel: string;
+  depositAmount: number;
+  rateLabel: string;
+  sourceLabel: string | null;
+  remainingLabel: string | null;
+  remainingAmount: number | null;
+}
+
+/**
+ * Build consistent deposit breakdown lines for staff views based on invoice paymentStatus (V3, trap #15).
+ */
+export function getStaffDepositSummary(
+  booking: Pick<
+    BookingDto,
+    'depositAmount' | 'depositRate' | 'depositSource' | 'remainingAmount' | 'finalTotal' | 'paymentStatus'
+  >,
+): StaffDepositSummary | null {
+  if (booking.depositAmount == null && booking.depositSource == null) {
+    return null;
+  }
+
+  const depositAmount = booking.depositAmount ?? 0;
+  if (depositAmount <= 0 && booking.depositSource == null) {
+    return null;
+  }
+
+  // Cọc 0 % (TADSS hoặc Quản lý duyệt 0 %): không có khoản cọc nào, không được hiện "Cọc phải trả 0 đ" hay "Đã cọc 0 đ" (F19).
+  if (booking.depositAmount === 0) {
+    return {
+      isPaid: false,
+      depositLabel: 'Không thu cọc, thu toàn bộ tại quầy',
+      depositAmount: 0,
+      rateLabel: '',
+      sourceLabel: booking.depositSource ? getDepositSourceText(booking.depositSource) : null,
+      remainingLabel: null,
+      remainingAmount: null,
+    };
+  }
+
+  const paymentStatusValue = toInvoicePaymentStatusValue(booking.paymentStatus);
+  const isUnpaid = paymentStatusValue === InvoicePaymentStatus.UNPAID;
+  const rateLabel = formatDepositPercent(booking.depositRate);
+  const sourceLabel = booking.depositSource ? getDepositSourceText(booking.depositSource) : null;
+
+  if (isUnpaid) {
+    return {
+      isPaid: false,
+      depositLabel: 'Cọc phải trả',
+      depositAmount,
+      rateLabel,
+      sourceLabel,
+      remainingLabel: null,
+      remainingAmount: null,
+    };
+  }
+
+  const remainingAmount =
+    booking.remainingAmount ?? Math.max(0, (booking.finalTotal ?? 0) - depositAmount);
+
+  return {
+    isPaid: true,
+    depositLabel: 'Đã cọc',
+    depositAmount,
+    rateLabel,
+    sourceLabel,
+    remainingLabel: 'Còn phải thu khi check-out',
+    remainingAmount,
+  };
+}
+
+
+export interface RefundDisplay {
+  /** Đang chờ nhân viên xác nhận hoàn tiền mặt (số "Cần hoàn"). */
+  pending: number;
+  /** Đã hoàn xong trước đó. */
+  completed: number;
+  /** Tổng mọi khoản hoàn (khớp refundAmount của BE). */
+  total: number;
+}
+
+/**
+ * Tách số tiền hoàn của đơn thành "đang chờ" và "đã hoàn" (F1). BE trả refundAmount = tổng mọi khoản hoàn,
+ * pendingRefundAmount = phần chưa xác nhận; 0 / null / undefined đều nghĩa là không có gì.
+ * Trường pendingRefundAmount vắng (BE cũ) thì không đoán: chỉ coi cả khoản là đang chờ khi đơn đang "Chờ hoàn tiền",
+ * còn lại coi là không có khoản chờ để không bao giờ bắt nhân viên hoàn lại khoản đã trả.
+ */
+export function getRefundDisplay(
+  booking: Pick<BookingDto, 'status'> & { refundAmount?: number | null; pendingRefundAmount?: number | null },
+): RefundDisplay {
+  const total = Math.max(0, booking.refundAmount ?? 0);
+  const rawPending =
+    booking.pendingRefundAmount !== undefined
+      ? booking.pendingRefundAmount ?? 0
+      : booking.status === 'CANCELLED_PENDING_REFUND'
+        ? total
+        : 0;
+  const pending = Math.min(total, Math.max(0, rawPending));
+  return { pending, completed: total - pending, total };
+}
+
+/**
+ * Câu báo khách cách nhận tiền hoàn: luôn bằng tiền mặt tại chi nhánh đặt sân (không chuyển khoản, không hẹn ngày).
+ */
+export function getCashRefundNotice(branchName?: string | null): string {
+  const name = branchName?.trim();
+  return `Vui lòng đến chi nhánh ${name || 'đã đặt sân'} để nhận tiền hoàn bằng tiền mặt.`;
 }

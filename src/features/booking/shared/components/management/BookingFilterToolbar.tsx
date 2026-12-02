@@ -1,3 +1,4 @@
+import { getTodayVN } from '@/src/shared/utils/date';
 import { useState, useEffect } from 'react';
 import { CalendarBlank, CaretLeft, CaretRight, X, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { Select, Button, Input } from '@/src/shared/components/ui';
@@ -200,6 +201,7 @@ export function BookingFilterToolbar({
             >
               <option value="">Tất cả</option>
               <option value={BookingStatus.PENDING}>Đặt online, chưa thanh toán</option>
+              <option value={BookingStatus.PENDING_APPROVAL}>Chờ duyệt cọc</option>
               <option value={BookingStatus.PAID_ONLINE}>Đã thanh toán online</option>
               <option value={BookingStatus.CONFIRMED}>Đặt tại quầy, chưa thanh toán</option>
               <option value={BookingStatus.IN_PROGRESS}>Đang chơi</option>
@@ -377,7 +379,7 @@ export function BookingFilterToolbar({
                       courtId: undefined,
                       status: undefined,
                       paymentStatus: undefined,
-                      date: new Date().toISOString().split('T')[0],
+                      date: getTodayVN(),
                       fromDate: undefined,
                       toDate: undefined,
                       sortBy: 'bookingDate',

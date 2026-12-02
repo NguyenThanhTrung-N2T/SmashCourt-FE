@@ -3,7 +3,7 @@
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { CalendarBlank } from "@phosphor-icons/react";
-import { Alert, Pagination } from "@/src/shared/components/ui";
+import { Alert, Button, Pagination } from "@/src/shared/components/ui";
 import { EmptyState } from "@/src/shared/components/layout";
 import { BookingCard } from "./BookingCard";
 import { BookingDetailModal } from "./BookingDetailModal";
@@ -37,7 +37,9 @@ export function BookingHistoryList() {
       date: params.date,
       fromDate: params.fromDate,
       toDate: params.toDate,
-      customerKeyword: params.search,
+      // Effect đồng bộ URL bên dưới ghi khóa `customerKeyword`; `search` là tên cũ của link. Chỉ đọc `search` thì
+      // tải lại trang (F5) sau khi tìm sẽ mất từ khóa, và link `?search=` bị xóa từ khóa ngay sau lần tải đầu.
+      customerKeyword: params.customerKeyword ?? params.search,
     };
   }, [searchParams]);
 
@@ -49,12 +51,13 @@ export function BookingHistoryList() {
   });
 
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
-  const { retryPayment, isLoading: isRetryingPayment, error: paymentError, clearError } = useRetryPayment();
+  const { retryPayment, isLoading: isRetryingPayment, error: paymentError, errorMeta, clearError } = useRetryPayment();
 
   const {
     booking: selectedBooking,
     isLoading: isLoadingDetail,
     error: detailError,
+    refetch: refetchDetail,
   } = useBookingDetail(selectedBookingId);
 
   // Sync state to URL when query changes
@@ -91,15 +94,27 @@ export function BookingHistoryList() {
   const handlePayNow = async (bookingId: string) => {
     const result = await retryPayment(bookingId);
 
-    if (result) {
-      // Redirect to payment URL
-      window.location.href = result.paymentUrl;
+    if (!result) {
+      await refetch();
+      return;
     }
+
+    if (result.status === "PENDING" && result.paymentUrl) {
+      window.location.href = result.paymentUrl;
+      return;
+    }
+
+    router.push(`/bookings/result?bookingId=${result.bookingId}`);
   };
 
   const handleCancelSuccess = useCallback(() => {
     refetch();
   }, [refetch]);
+
+  const handleReloadAfterPaymentError = useCallback(() => {
+    refetchDetail();
+    refetch();
+  }, [refetchDetail, refetch]);
 
   const handlePageChange = useCallback((page: number) => {
     updateQuery({ page });
@@ -127,7 +142,14 @@ export function BookingHistoryList() {
         {/* Payment Error Alert */}
         {paymentError && (
           <Alert variant="error" title="Lỗi thanh toán">
-            {paymentError}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{paymentError}</span>
+              {errorMeta?.suggestRebook && (
+                <Button size="sm" variant="secondary" onClick={() => router.push("/bookings/new")}>
+                  Đặt sân mới
+                </Button>
+              )}
+            </div>
           </Alert>
         )}
 
@@ -169,13 +191,16 @@ export function BookingHistoryList() {
       </div>
 
       {/* Detail Modal */}
+      {/* key theo đơn: mỗi đơn mount lại modal, không giữ lỗi thanh toán / hạn duyệt / hộp xác nhận hủy của đơn trước */}
       <BookingDetailModal
+        key={selectedBookingId ?? "none"}
         isOpen={selectedBookingId !== null}
         onClose={handleCloseDetail}
         booking={selectedBooking}
         isLoading={isLoadingDetail}
         error={detailError}
         onCancelSuccess={handleCancelSuccess}
+        onReload={handleReloadAfterPaymentError}
       />
     </>
   );

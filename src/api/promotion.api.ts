@@ -1,5 +1,6 @@
 import { authProtectedFetch } from "@/src/api/auth.api";
 import type { PaginatedData } from "@/src/shared/types/api.types";
+import { percentOf, roundVnd } from "@/src/shared/utils/money";
 
 import type {
   ApplicablePromotion,
@@ -136,10 +137,12 @@ export function calculateDiscountAmount(
   promotion: DiscountDisplayPromotion,
   bookingAmount: number,
 ): number {
+  // Cùng thứ tự với BE PromotionHelper.CalculateDiscount: tính, áp trần, kẹp trong [0, số tiền], rồi mới làm tròn (P6-62)
+  const amount = Math.max(0, bookingAmount);
   let discountAmount = 0;
 
   if (isPercentDiscount(promotion.discountType)) {
-    discountAmount = (bookingAmount * promotion.discountValue) / 100;
+    discountAmount = percentOf(amount, promotion.discountValue);
 
     // Apply max discount cap if specified
     if (promotion.maxDiscountAmount && discountAmount > promotion.maxDiscountAmount) {
@@ -147,14 +150,9 @@ export function calculateDiscountAmount(
     }
   } else if (isFixedDiscount(promotion.discountType)) {
     discountAmount = promotion.discountValue;
-
-    // Cannot exceed booking amount
-    if (discountAmount > bookingAmount) {
-      discountAmount = bookingAmount;
-    }
   }
 
-  return Math.round(discountAmount);
+  return roundVnd(Math.min(Math.max(discountAmount, 0), amount));
 }
 
 /**

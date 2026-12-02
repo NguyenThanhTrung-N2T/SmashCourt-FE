@@ -7,21 +7,22 @@ import { Button, ConfirmationDialog } from '@/src/shared/components/ui';
 import { fetchAllBookings } from '@/src/api/booking.api';
 import { BookingStatus } from '../../types/booking.types';
 import type { BookingDto } from '../../types/booking.types';
-import { formatCurrency } from '../../utils/bookingStatus';
+import { formatCurrency, getRefundDisplay } from '../../utils/bookingStatus';
 import { formatDate } from '@/src/shared/utils/date';
 
 interface RefundConfirmDrawerProps {
     isOpen: boolean;
     branchId?: string;
     onClose: () => void;
-    onConfirmRefund: (bookingId: string) => Promise<void> | void;
+    /** true = đã xác nhận hoàn; false = thất bại (hook đã toast lý do). */
+    onConfirmRefund: (bookingId: string) => Promise<boolean>;
 }
 
 export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund }: RefundConfirmDrawerProps) {
     const [mounted, setMounted] = useState(false);
     const [items, setItems] = useState<BookingDto[]>([]);
     const [loading, setLoading] = useState(false);
-    const [confirm, setConfirm] = useState<{ isOpen: boolean; bookingId?: string; bookingCode?: string }>({ isOpen: false });
+    const [confirm, setConfirm] = useState<{ isOpen: boolean; bookingId?: string; bookingCode?: string; amount?: number }>({ isOpen: false });
 
     useEffect(() => {
         setMounted(true);
@@ -47,8 +48,8 @@ export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund
         }
     }
 
-    const handleRequestConfirm = (bookingId?: string, bookingCode?: string) => {
-        setConfirm({ isOpen: true, bookingId, bookingCode });
+    const handleRequestConfirm = (bookingId?: string, bookingCode?: string, amount?: number) => {
+        setConfirm({ isOpen: true, bookingId, bookingCode, amount });
     };
 
     const handleConfirm = async (reason?: string) => {
@@ -56,9 +57,12 @@ export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund
         setConfirm({ isOpen: false });
         if (!bookingId) return;
         try {
-            await onConfirmRefund(bookingId);
-            // reload list
+            const confirmed = await onConfirmRefund(bookingId);
+            // Thành công hay thất bại đều tải lại danh sách để khớp DB (đơn thua 409 đã được người khác xử lý sẽ biến mất)
             await loadPendingRefunds();
+            if (!confirmed) {
+                console.warn('Confirm refund was not completed for booking', bookingId);
+            }
         } catch (error) {
             console.error('Confirm refund failed', error);
         }
@@ -104,7 +108,8 @@ export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund
                             {items.map((booking) => {
                                 const id = booking.id || '';
                                 const total = booking.finalTotal ?? 0;
-                                const refundAmount = booking.refundAmount ?? 0;
+                                // F1: "Cần hoàn" là phần đang chờ xác nhận, không phải tổng mọi khoản hoàn của đơn
+                                const refund = getRefundDisplay(booking);
                                 return (
                                     <div key={id} className="flex items-center justify-between bg-surface-1 rounded-lg p-4">
                                         <div className="flex-1">
@@ -122,9 +127,12 @@ export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund
                                             <div className="text-right">
                                                 <p className="text-xs text-muted mb-1">Tổng tiền</p>
                                                 <p className="text-sm font-bold text-foreground">{formatCurrency(total)}</p>
-                                                <p className="text-xs text-orange-500 font-semibold mt-1">Hoàn: {formatCurrency(refundAmount)}</p>
+                                                <p className="text-xs text-orange-500 font-semibold mt-1">Cần hoàn: {formatCurrency(refund.pending)}</p>
+                                                {refund.completed > 0 && (
+                                                    <p className="text-xs text-muted mt-0.5">Đã hoàn trước đó: {formatCurrency(refund.completed)}</p>
+                                                )}
                                             </div>
-                                            <Button variant="secondary" onClick={() => handleRequestConfirm(id, booking.bookingCode)}>
+                                            <Button variant="secondary" onClick={() => handleRequestConfirm(id, booking.bookingCode, refund.pending)}>
                                                 <CheckCircle className="h-4 w-4" />
                                                 Xác nhận
                                             </Button>
@@ -140,7 +148,7 @@ export function RefundConfirmDrawer({ isOpen, branchId, onClose, onConfirmRefund
             <ConfirmationDialog
                 isOpen={confirm.isOpen}
                 title="Xác nhận hoàn tiền"
-                message={`Bạn có chắc chắn muốn xác nhận hoàn tiền cho đơn ${confirm.bookingCode || ''}?`}
+                message={`Xác nhận đã hoàn ${formatCurrency(confirm.amount ?? 0)} bằng tiền mặt cho đơn ${confirm.bookingCode || ''}?`}
                 onConfirm={handleConfirm}
                 onCancel={() => setConfirm({ isOpen: false })}
             />

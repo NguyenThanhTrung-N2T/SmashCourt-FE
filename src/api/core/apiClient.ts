@@ -61,6 +61,9 @@ export async function authFetch<T>(
 ): Promise<AuthApiSuccess<T>> {
   const url = toUrl(path);
   const headers = new Headers(options.headers);
+  if (!headers.has("ngrok-skip-browser-warning")) {
+    headers.set("ngrok-skip-browser-warning", "true");
+  }
 
   if (options.method !== "GET" && options.body !== undefined) {
     headers.set("Content-Type", "application/json");
@@ -92,9 +95,12 @@ export async function authFetch<T>(
 }
 
 /**
- * Refresh access token
+ * POST /api/auth/refresh — đổi refresh token (cookie HTTP-only) lấy access token mới.
+ * Một lời gọi dùng chung cho mọi nơi đang chờ (F22): BE xoay refresh token mỗi lần đổi, hai lời gọi song song
+ * cùng một cookie thì lời gọi sau nhận 401 TOKEN_INVALID và người dùng bị đăng xuất khi tải lại trang.
+ * Lỗi ⇒ xóa phiên rồi ném lại lỗi.
  */
-async function refreshAccessToken(): Promise<string> {
+export async function refreshAccessToken(): Promise<string> {
   if (!refreshPromise) {
     refreshPromise = authFetch<{ accessToken: string }>("/api/auth/refresh", {
       method: "POST",
