@@ -10,6 +10,7 @@ import {
   type BookingDto,
   type CancelReason,
 } from "../../shared/types/booking.types";
+import { percentOf, roundVnd } from "@/src/shared/utils/money";
 import {
   toBookingStatusValue,
   toInvoicePaymentStatusValue,
@@ -201,7 +202,8 @@ export function calculateRefundInfo(
   }
 
   const refundPercent = bestPolicy ? bestPolicy.refundPercent : 0;
-  const refundAmount = Math.round((paidAmount * refundPercent) / 100);
+  // Làm tròn như BE CancellationPolicy.QuoteRefund (MoneyHelper.RoundVnd, P6-62)
+  const refundAmount = roundVnd(percentOf(paidAmount, refundPercent));
 
   return { refundPercent, refundAmount, canCancel };
 }

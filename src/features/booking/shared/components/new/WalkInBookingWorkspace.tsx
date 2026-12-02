@@ -21,6 +21,7 @@ import { ModeSwitch, GuestPane, CustomerPane } from "@/src/features/booking/shar
 import { PromotionSelector } from "@/src/features/booking/customer/components/new-booking/PromotionSelector"; // [NEW] 
 import { usePriceCalculation } from "@/src/features/booking/customer/hooks/usePriceCalculation";
 import { formatTime, getTodayVN } from "@/src/shared/utils/date";
+import { percentOf, roundVnd } from "@/src/shared/utils/money";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -68,7 +69,7 @@ export function WalkInBookingWorkspace({
   const loyaltyDiscountRate = selectedCustomer?.discountRate ?? 0;
   const loyaltyDiscount =
     hasCustomer && loyaltyDiscountRate > 0
-      ? Math.round((totalAmount * loyaltyDiscountRate) / 100)
+      ? roundVnd(percentOf(totalAmount, loyaltyDiscountRate))
       : 0;
   const bookingAmountAfterLoyalty = Math.max(0, totalAmount - loyaltyDiscount);
   const selectedPromotion = availablePromotions.find((p) => p.id === selectedPromotionId);

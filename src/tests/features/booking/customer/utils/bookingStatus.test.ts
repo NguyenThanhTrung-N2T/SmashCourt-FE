@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { calculateHoursUntil, canCancelBooking } from "@/src/features/booking/customer/utils/bookingStatus";
+import { calculateHoursUntil, calculateRefundInfo, canCancelBooking } from "@/src/features/booking/customer/utils/bookingStatus";
 import { atInstant, describeEachTimeZone } from "@/src/tests/clock";
 
 // P6-23, T-4, bẫy 17: giờ chơi = phần ngày của bookingDate BE trả ("dd/MM/yyyy 07:00:00", phần giờ vô nghĩa) + startTime,
@@ -57,5 +57,29 @@ describeEachTimeZone(() => {
         assert.equal(atInstant("2026-11-29T00:00:00Z", () => canCancelBooking(status, BOOKING_DATE, "21:00:00")), false);
       });
     }
+  });
+
+  describe("calculateRefundInfo — tiền hoàn xem trước làm tròn như BE (P6-62)", () => {
+    const now = "2026-11-29T00:00:00Z"; // còn 38 giờ tới giờ chơi
+    const policies = [
+      { hoursBefore: 2, refundPercent: 20 },
+      { hoursBefore: 24, refundPercent: 50 },
+    ];
+    const cases: Array<[number, number]> = [
+      [62501, 31251], // 31.250,5 ⇒ làm tròn lên như CancellationPolicy.QuoteRefund
+      [6077, 3039],
+      [33333, 16667],
+    ];
+    for (const [paid, refund] of cases) {
+      it(`đã trả ${paid}, hoàn 50 % ⇒ ${refund}`, () => {
+        const info = atInstant(now, () => calculateRefundInfo(BOOKING_DATE, "21:00:00", paid, policies));
+        assert.deepEqual(info, { refundPercent: 50, refundAmount: refund, canCancel: true });
+      });
+    }
+
+    it("% lẻ không lệch 1 đ do số thực (10.500 × 4,1 % ⇒ 431)", () => {
+      const info = atInstant(now, () => calculateRefundInfo(BOOKING_DATE, "21:00:00", 10500, [{ hoursBefore: 24, refundPercent: 4.1 }]));
+      assert.equal(info.refundAmount, 431);
+    });
   });
 });

@@ -31,7 +31,7 @@ import {
   getCancelReasonText,
   getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
-import { getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
+import { formatDepositPercent, getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
 import { getCustomerPendingApprovalNotice, getSecondsRemaining } from "../../../shared/utils/bookingDeadline";
 
 interface BookingDetailModalProps {
@@ -355,7 +355,7 @@ export function BookingDetailModal({
                   {booking.depositRate !== null && booking.depositAmount !== null && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted">
-                        {booking.paymentStatus === "UNPAID" ? "Tiền cọc phải trả" : "Tiền cọc đã trả"} ({Math.round(booking.depositRate * 100)}%)
+                        {booking.paymentStatus === "UNPAID" ? "Tiền cọc phải trả" : "Tiền cọc đã trả"} ({formatDepositPercent(booking.depositRate)})
                       </span>
                       <span className="font-semibold text-primary">
                         {formatCurrency(booking.depositAmount)}

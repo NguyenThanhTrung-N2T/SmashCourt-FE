@@ -5,7 +5,7 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useToast } from '@/src/shared/hooks/useToast';
+import { useGlobalToast } from '@/src/shared/hooks/useGlobalToast';
 import { AuthApiError } from '@/src/api/core/apiError';
 import {
   fetchAllBookings,
@@ -29,7 +29,10 @@ import type { BookingTableFilters } from '../types/filter.types';
 import { DEFAULT_TABLE_FILTERS } from '../types/filter.types';
 
 export function useBookingManagement(initialBranchId?: string, enabled = true) {
-  const { toast, show: showToast } = useToast();
+  // Toast chung của app (GlobalToastLayer): toast cục bộ của useToast trước đây không được trang nào vẽ ra (F20).
+  // Thao tác thành công không toast ở đây: BE đã gửi sự kiện SignalR (check-in, check-out / thu tiền, hủy, hoàn tiền)
+  // cho nhóm chi nhánh, NotificationDispatcher toast câu có mã đơn; toast thêm sẽ ra hai toast cho một thao tác.
+  const { showToast } = useGlobalToast();
   const [loading, setLoading] = useState(false);
   const [bookings, setBookings] = useState<PaginatedData<BookingDto>>({
     items: [],
@@ -70,7 +73,7 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       setBookings(data);
     } catch (error) {
       if (signal?.aborted) return; // also swallow abort errors
-      showToast('error', 'Failed to load bookings');
+      showToast('error', 'Không tải được danh sách đơn đặt sân');
       console.error('Load bookings error:', error);
     } finally {
       if (!signal?.aborted) setLoading(false);
@@ -154,7 +157,7 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       setSelectedBooking(booking);
       setDrawerOpen(true);
     } catch (error) {
-      showToast('error', 'Failed to load booking details');
+      showToast('error', 'Không tải được chi tiết đơn đặt sân');
       console.error('Load booking detail error:', error);
     }
   }, [showToast]);
@@ -169,7 +172,6 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
   const handleCheckIn = useCallback(async (bookingId: string) => {
     try {
       await checkInBooking(bookingId);
-      showToast('success', 'Check-in thành công');
       await loadBookings();
       await loadSummary();
       if (selectedBooking?.id === bookingId) {
@@ -218,7 +220,6 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
   const handleCheckout = useCallback(async (bookingId: string) => {
     try {
       await checkoutBooking(bookingId);
-      showToast('success', 'Checkout thành công');
       await loadBookings();
       await loadSummary();
       if (selectedBooking?.id === bookingId) {
@@ -228,13 +229,12 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       await handleStaffActionError(error, bookingId, 'Checkout thất bại');
       console.error('Checkout error:', error);
     }
-  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, showToast, handleStaffActionError]);
+  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, handleStaffActionError]);
 
   // Cancel action
   const handleCancel = useCallback(async (bookingId: string) => {
     try {
       await cancelBookingByStaff(bookingId);
-      showToast('success', 'Hủy đơn đặt thành công');
       await loadBookings();
       await loadSummary();
       if (selectedBooking?.id === bookingId) {
@@ -244,14 +244,13 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       await handleStaffActionError(error, bookingId, 'Hủy đơn đặt thất bại');
       console.error('Cancel error:', error);
     }
-  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, showToast, handleStaffActionError]);
+  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, handleStaffActionError]);
 
   // Confirm refund action. Trả true khi thành công, false khi thất bại (đã toast + tải lại):
   // RefundConfirmDrawer cần biết kết quả để không coi lần thua 409 là đã hoàn xong.
   const handleConfirmRefund = useCallback(async (bookingId: string): Promise<boolean> => {
     try {
       await confirmBookingRefund(bookingId);
-      showToast('success', 'Xác nhận hoàn tiền thành công');
       await loadBookings();
       await loadSummary();
       if (selectedBooking?.id === bookingId) {
@@ -263,13 +262,12 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       console.error('Confirm refund error:', error);
       return false;
     }
-  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, showToast, handleStaffActionError]);
+  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, handleStaffActionError]);
 
   // Complete payment action
   const handleCompletePayment = useCallback(async (bookingId: string) => {
     try {
       await completePaymentBooking(bookingId);
-      showToast('success', 'Thanh toán thành công');
       await loadBookings();
       await loadSummary();
       if (selectedBooking?.id === bookingId) {
@@ -279,7 +277,7 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
       await handleStaffActionError(error, bookingId, 'Thanh toán thất bại');
       console.error('Complete payment error:', error);
     }
-  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, showToast, handleStaffActionError]);
+  }, [loadBookings, loadSummary, selectedBooking, openBookingDetail, handleStaffActionError]);
 
   useEffect(() => {
     loadSummary();
@@ -305,7 +303,6 @@ export function useBookingManagement(initialBranchId?: string, enabled = true) {
     refresh: useCallback(async () => {
       await Promise.all([loadBookings(), loadSummary()]);
     }, [loadBookings, loadSummary]),
-    toast,
     showToast,
     patchBooking,
   };

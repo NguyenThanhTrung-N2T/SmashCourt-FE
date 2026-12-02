@@ -34,6 +34,7 @@ import {
   getCancelReasonText,
 } from "@/src/features/booking/customer/utils/bookingStatus";
 import { chooseRetryAction, resolveRetryPaymentError } from "@/src/features/booking/customer/utils/retryPayment";
+import { formatDepositPercent } from "@/src/features/booking/shared/utils/bookingStatus";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type { BookingDto, OnlineBookingResponse } from "@/src/features/booking/shared/types/booking.types";
 import type { BookingApprovalResolvedEvent } from "@/src/features/booking-approval/shared/types/booking-approval.types";
@@ -429,7 +430,7 @@ export function BookingResultPage() {
 
               {depositRate !== null && depositAmount !== null && (
                 <div className="flex justify-between items-center text-primary font-medium">
-                  <span>Tiền cọc ({Math.round(depositRate * 100)}%)</span>
+                  <span>Tiền cọc ({formatDepositPercent(depositRate)})</span>
                   <span className="text-lg font-bold">{formatCurrency(depositAmount)}</span>
                 </div>
               )}

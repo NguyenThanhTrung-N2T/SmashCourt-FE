@@ -4,6 +4,7 @@
 
 import { useMemo } from "react";
 import { calculateDiscountAmount } from "@/src/api/promotion.api";
+import { percentOf, roundVnd } from "@/src/shared/utils/money";
 import type { MyLoyaltyDto } from "@/src/features/benefit/loyalty/shared/types/loyalty.types";
 import type { ApplicablePromotion } from "@/src/features/benefit/promotion/shared/types/promotion.types";
 
@@ -28,7 +29,7 @@ export function useDiscountCalculation({
   return useMemo(() => {
     // Calculate loyalty discount (automatic if logged in)
     const loyaltyDiscount = loyaltyInfo
-      ? Math.round((courtFee * loyaltyInfo.discountRate) / 100)
+      ? roundVnd(percentOf(courtFee, loyaltyInfo.discountRate))
       : 0;
 
     // Calculate promotion discount (manual selection)

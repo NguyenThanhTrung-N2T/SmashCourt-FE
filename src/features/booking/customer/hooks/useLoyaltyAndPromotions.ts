@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react";
 import { fetchMyLoyalty } from "@/src/api/loyalty.api";
 import { fetchApplicablePromotions } from "@/src/api/promotion.api";
+import { percentOf, roundVnd } from "@/src/shared/utils/money";
 import type { BranchBasicDto } from "@/src/features/branch/shared/types/branch.types";
 import type { CourtDto } from "@/src/features/court/shared/types/court.types";
 import type { TimeGridSlotDto } from "@/src/features/timeslot/types";
@@ -108,7 +109,7 @@ export function useLoyaltyAndPromotions({
             ? "24:00:00"
             : sortedSlots[sortedSlots.length - 1].endTime;
         const loyaltyDiscount = loyaltyInfo
-          ? Math.round((totalAmount * loyaltyInfo.discountRate) / 100)
+          ? roundVnd(percentOf(totalAmount, loyaltyInfo.discountRate))
           : 0;
         const bookingAmount = Math.max(0, totalAmount - loyaltyDiscount);
 
