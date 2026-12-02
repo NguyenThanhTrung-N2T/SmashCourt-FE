@@ -47,16 +47,16 @@ const statusOptions = [
 export function BookingFilters({ onFilterChange, activeFilters, isLoading }: BookingFiltersProps) {
   const [searchValue, setSearchValue] = useState(activeFilters.customerKeyword || "");
   const [datePreset, setDatePreset] = useState("all");
-  const isInitialMount = useRef(true);
 
   const { debouncedValue: debouncedSearch, isPending: isDebounceSearching } = useDebounce(searchValue, 400);
 
-  // Sync debounced search to parent
+  // Đẩy từ khóa lên bộ lọc chỉ khi chữ trong ô (sau debounce) đổi. Bộ lọc đổi từ bên ngoài ("Xóa bộ lọc", URL)
+  // thì không đẩy: lúc đó debouncedSearch còn giữ từ cũ thêm 400 ms, đẩy lên sẽ lọc lại theo từ cũ rồi mới xóa.
+  // Lần render đầu cũng không đẩy (giá trị ban đầu lấy từ bộ lọc).
+  const lastDebouncedSearchRef = useRef(debouncedSearch);
   useEffect(() => {
-    if (isInitialMount.current) {
-      isInitialMount.current = false;
-      return;
-    }
+    if (lastDebouncedSearchRef.current === debouncedSearch) return;
+    lastDebouncedSearchRef.current = debouncedSearch;
 
     const currentSearch = debouncedSearch || undefined;
     const activeSearch = activeFilters.customerKeyword || undefined;
@@ -66,16 +66,17 @@ export function BookingFilters({ onFilterChange, activeFilters, isLoading }: Boo
     }
   }, [debouncedSearch, onFilterChange, activeFilters.customerKeyword]);
 
-  // Sync internal search value with prop (for external resets/URL changes)
-  useEffect(() => {
-    const propValue = activeFilters.customerKeyword || "";
-    if (propValue !== searchValue) {
-      const timer = setTimeout(() => {
-        setSearchValue(propValue);
-      }, 0);
-      return () => clearTimeout(timer);
+  // Đồng bộ ô tìm kiếm khi giá trị lọc đổi từ bên ngoài (URL ?search=, đặt lại bộ lọc) (F21).
+  // Chỉ chạy khi prop đổi, không theo từng phím gõ: bản cũ phụ thuộc cả searchValue nên đặt ô về giá trị cũ
+  // trước khi debounce kịp đẩy lên. Prop trùng giá trị ô vừa đẩy lên (debouncedSearch) thì giữ nguyên chữ đang gõ.
+  const propSearch = activeFilters.customerKeyword || "";
+  const [prevPropSearch, setPrevPropSearch] = useState(propSearch);
+  if (propSearch !== prevPropSearch) {
+    setPrevPropSearch(propSearch);
+    if (propSearch !== (debouncedSearch || "")) {
+      setSearchValue(propSearch);
     }
-  }, [activeFilters.customerKeyword, searchValue]);
+  }
 
   const isActuallyLoading = isLoading || isDebounceSearching;
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { SmartImage } from "@/src/shared/components/ui";
+import { Badge, SmartImage } from "@/src/shared/components/ui";
 import { usePathname } from "next/navigation";
 import {
     SignOut,
@@ -19,13 +19,20 @@ type SidebarProps = {
     /** Mobile drawer open state */
     mobileOpen: boolean;
     onMobileClose: () => void;
+    /** Số hiện trên mục menu theo `href` (VD số đơn chờ duyệt, F10); 0 hoặc thiếu thì không hiện. */
+    badgeCounts?: Partial<Record<string, number>>;
 };
+
+function formatBadgeCount(count: number) {
+    return count > 99 ? "99+" : String(count);
+}
 
 export default function Sidebar({
     isLoggingOut,
     onLogout,
     mobileOpen,
     onMobileClose,
+    badgeCounts,
 }: SidebarProps) {
     const pathname = usePathname();
 
@@ -60,6 +67,11 @@ export default function Sidebar({
                                 }`}
                         />
                         <span className="text-sm">{item.label}</span>
+                        {(badgeCounts?.[item.href] ?? 0) > 0 && (
+                            <Badge variant="warning" size="sm" className="ml-auto">
+                                {formatBadgeCount(badgeCounts?.[item.href] ?? 0)}
+                            </Badge>
+                        )}
                     </Link>
                 );
             })}

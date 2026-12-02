@@ -37,7 +37,9 @@ export function BookingHistoryList() {
       date: params.date,
       fromDate: params.fromDate,
       toDate: params.toDate,
-      customerKeyword: params.search,
+      // Effect đồng bộ URL bên dưới ghi khóa `customerKeyword`; `search` là tên cũ của link. Chỉ đọc `search` thì
+      // tải lại trang (F5) sau khi tìm sẽ mất từ khóa, và link `?search=` bị xóa từ khóa ngay sau lần tải đầu.
+      customerKeyword: params.customerKeyword ?? params.search,
     };
   }, [searchParams]);
 

@@ -32,7 +32,8 @@ import {
   getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
 import { formatDepositPercent, getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
-import { getCustomerPendingApprovalNotice, getSecondsRemaining } from "../../../shared/utils/bookingDeadline";
+import { getCustomerPendingApprovalNotice } from "../../../shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "../../../shared/hooks/useSecondsRemaining";
 
 interface BookingDetailModalProps {
   isOpen: boolean;
@@ -65,17 +66,8 @@ export function BookingDetailModal({
   }, [errorMeta, onReload]);
 
   // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (khách chưa bị trừ tiền)
-  const [isApprovalExpired, setIsApprovalExpired] = useState(false);
   const awaitingApprovalDeadline = booking?.status === "PENDING_APPROVAL" ? booking.approvalExpiresAt : null;
-  useEffect(() => {
-    if (!awaitingApprovalDeadline) return;
-
-    const interval = setInterval(() => {
-      setIsApprovalExpired(getSecondsRemaining(awaitingApprovalDeadline, Date.now()) === 0);
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [awaitingApprovalDeadline]);
+  const isApprovalExpired = useSecondsRemaining(awaitingApprovalDeadline) === 0;
 
   const handleCancelClick = () => {
     setShowCancelConfirmation(true);

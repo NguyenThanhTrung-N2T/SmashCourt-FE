@@ -4,7 +4,6 @@
  * Displays a booking summary card in the booking history list.
  */
 "use client"
-import { useState, useEffect } from "react";
 import { CalendarBlank, MapPin, Receipt, CreditCard, Circle, Hourglass } from "@phosphor-icons/react";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Button } from "@/src/shared/components/ui/Button";
@@ -15,9 +14,9 @@ import {
   formatDate,
   formatTime,
 } from "../../utils/bookingStatus";
-import { parseBackendDateVN } from "@/src/shared/utils/date";
 import { getCourtTotal } from "../../../shared/utils/bookingStatus";
-import { getCustomerPendingApprovalNotice, getSecondsRemaining } from "../../../shared/utils/bookingDeadline";
+import { getCustomerPendingApprovalNotice } from "../../../shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "../../../shared/hooks/useSecondsRemaining";
 
 interface BookingCardProps {
   booking: BookingDto;
@@ -31,34 +30,12 @@ export function BookingCard({ booking, onViewDetail, onPayNow }: BookingCardProp
   const finalTotal = booking.finalTotal ?? booking.finalTotal;
   const paymentStatus = booking.paymentStatus;
 
-  const [isExpired, setIsExpired] = useState(false);
-
-  useEffect(() => {
-    if (!booking.expiresAt) return;
-    const targetDate = parseBackendDateVN(booking.expiresAt);
-    if (!targetDate) return;
-
-    const interval = setInterval(() => {
-      setIsExpired(Date.now() >= targetDate.getTime());
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [booking.expiresAt]);
+  // Hạn thanh toán về 0 ⇒ ẩn nút thanh toán (đồng hồ dùng chung, F11)
+  const isExpired = useSecondsRemaining(booking.expiresAt) === 0;
 
   // Đơn chờ chi nhánh duyệt: hạn duyệt về 0 thì đổi sang câu hết thời gian chờ duyệt (job của BE sẽ hủy đơn, khách chưa bị trừ tiền)
-  const [isApprovalExpired, setIsApprovalExpired] = useState(false);
   const isAwaitingApproval = booking.status === 'PENDING_APPROVAL';
-
-  useEffect(() => {
-    if (!isAwaitingApproval || !booking.approvalExpiresAt) return;
-    const approvalExpiresAt = booking.approvalExpiresAt;
-
-    const interval = setInterval(() => {
-      setIsApprovalExpired(getSecondsRemaining(approvalExpiresAt, Date.now()) === 0);
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [isAwaitingApproval, booking.approvalExpiresAt]);
+  const isApprovalExpired = useSecondsRemaining(isAwaitingApproval ? booking.approvalExpiresAt : null) === 0;
 
   const approvalNotice = getCustomerPendingApprovalNotice(booking, isApprovalExpired);
 

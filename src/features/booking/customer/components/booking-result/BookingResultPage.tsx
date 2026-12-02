@@ -27,8 +27,8 @@ import {
   EXPIRY_RELOAD_OFFSETS_MS,
   formatCountdown,
   getApprovalCountdownText,
-  getSecondsRemaining,
 } from "@/src/features/booking/shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "@/src/features/booking/shared/hooks/useSecondsRemaining";
 import {
   getCancelSourceText,
   getCancelReasonText,
@@ -37,7 +37,6 @@ import { chooseRetryAction, resolveRetryPaymentError } from "@/src/features/book
 import { formatDepositPercent } from "@/src/features/booking/shared/utils/bookingStatus";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type { BookingDto, OnlineBookingResponse } from "@/src/features/booking/shared/types/booking.types";
-import type { BookingApprovalResolvedEvent } from "@/src/features/booking-approval/shared/types/booking-approval.types";
 
 export function BookingResultPage() {
   const router = useRouter();
@@ -50,10 +49,6 @@ export function BookingResultPage() {
   const [initialResponse, setInitialResponse] = useState<OnlineBookingResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Expiration countdown states
-  const [remainingPaymentSeconds, setRemainingPaymentSeconds] = useState<number | null>(null);
-  const [remainingApprovalSeconds, setRemainingApprovalSeconds] = useState<number | null>(null);
 
   // Cancellation dialog
   const [showCancelDialog, setShowCancelDialog] = useState(false);
@@ -115,80 +110,36 @@ export function BookingResultPage() {
     };
   }, [bookingId, loadBooking]);
 
-  // SignalR real-time listener for approval resolution & payment success
+  // SignalR: đơn được duyệt / từ chối, đã thanh toán, hết hạn hoặc bị hủy ⇒ tải lại để thấy trạng thái thật.
+  // Không toast ở đây (F14): NotificationDispatcher đã toast BookingApprovalResolved và PaymentSuccess cho khách,
+  // toast thêm sẽ ra hai toast cho một sự kiện.
   useEffect(() => {
     if (!connection || !bookingId) return;
 
-    const handleApprovalResolved = (event: BookingApprovalResolvedEvent) => {
-      if (event.bookingId === bookingId) {
-        showToast(
-          event.approvalResult === "APPROVED" ? "success" : "warning",
-          event.message || "Đơn đặt sân đã được xử lý"
-        );
-        loadBooking(bookingId, false);
-      }
-    };
-
-    const handlePaymentSuccess = (event: { bookingId?: string; message?: string }) => {
-      if (event.bookingId === bookingId) {
-        showToast("success", event.message || "Thanh toán cọc thành công!");
-        loadBooking(bookingId, false);
-      }
-    };
-
-    // Job của BE hủy đơn hết hạn (BookingExpired) hoặc đơn bị hủy (BookingCancelled): tải lại để thấy trạng thái thật
-    const handleBookingEnded = (event: { bookingId?: string }) => {
+    const handleBookingChanged = (event: { bookingId?: string }) => {
       if (event.bookingId === bookingId) {
         loadBooking(bookingId, false);
       }
     };
 
-    connection.on(SignalREvents.BOOKING_APPROVAL_RESOLVED, handleApprovalResolved);
-    connection.on(SignalREvents.PAYMENT_SUCCESS, handlePaymentSuccess);
-    connection.on(SignalREvents.BOOKING_EXPIRED, handleBookingEnded);
-    connection.on(SignalREvents.BOOKING_CANCELLED, handleBookingEnded);
+    const events = [
+      SignalREvents.BOOKING_APPROVAL_RESOLVED,
+      SignalREvents.PAYMENT_SUCCESS,
+      SignalREvents.BOOKING_EXPIRED,
+      SignalREvents.BOOKING_CANCELLED,
+    ];
+    events.forEach((eventName) => connection.on(eventName, handleBookingChanged));
 
     return () => {
-      connection.off(SignalREvents.BOOKING_APPROVAL_RESOLVED, handleApprovalResolved);
-      connection.off(SignalREvents.PAYMENT_SUCCESS, handlePaymentSuccess);
-      connection.off(SignalREvents.BOOKING_EXPIRED, handleBookingEnded);
-      connection.off(SignalREvents.BOOKING_CANCELLED, handleBookingEnded);
+      events.forEach((eventName) => connection.off(eventName, handleBookingChanged));
     };
-  }, [connection, bookingId, loadBooking, showToast]);
+  }, [connection, bookingId, loadBooking]);
 
-  // Payment Countdown Timer (for expiresAt)
+  // Đồng hồ hạn thanh toán (expiresAt) và hạn duyệt (approvalExpiresAt), hook dùng chung (F11)
   const effectiveExpiresAt = booking?.expiresAt || initialResponse?.expiresAt;
-  useEffect(() => {
-    if (!effectiveExpiresAt) {
-      setRemainingPaymentSeconds(null);
-      return;
-    }
-
-    const updateTimer = () => {
-      setRemainingPaymentSeconds(getSecondsRemaining(effectiveExpiresAt, Date.now()));
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [effectiveExpiresAt]);
-
-  // Approval Countdown Timer (for approvalExpiresAt)
+  const remainingPaymentSeconds = useSecondsRemaining(effectiveExpiresAt);
   const effectiveApprovalExpiresAt = booking?.approvalExpiresAt || initialResponse?.approvalExpiresAt;
-  useEffect(() => {
-    if (!effectiveApprovalExpiresAt) {
-      setRemainingApprovalSeconds(null);
-      return;
-    }
-
-    const updateTimer = () => {
-      setRemainingApprovalSeconds(getSecondsRemaining(effectiveApprovalExpiresAt, Date.now()));
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [effectiveApprovalExpiresAt]);
+  const remainingApprovalSeconds = useSecondsRemaining(effectiveApprovalExpiresAt);
 
   // Hạn duyệt (đơn chờ duyệt) hoặc hạn thanh toán (đơn chờ thanh toán) về 0: tải lại đơn ngay, rồi thêm tối đa 2 lần
   // theo EXPIRY_RELOAD_OFFSETS_MS (job hủy của BE chạy mỗi phút). Đơn đổi trạng thái thì effect dọn timer; rời trang cũng dọn timer.

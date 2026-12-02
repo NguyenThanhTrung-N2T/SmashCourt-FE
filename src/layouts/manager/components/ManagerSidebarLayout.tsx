@@ -15,6 +15,7 @@ import { RealtimeProviders } from "@/src/contexts/RealtimeProviders";
 import { NotificationDrawer } from "@/src/features/notifications/components/NotificationDrawer";
 
 import ManagerSidebar from "./ManagerSidebar";
+import { usePendingApprovalCount } from "@/src/features/booking-approval/shared/hooks/usePendingApprovalCount";
 import ManagerHeader from "./ManagerHeader";
 
 type Props = {
@@ -31,6 +32,8 @@ function ManagerSidebarLayoutInner({ user: initialUser, children, branchName }: 
     const { showToast } = useGlobalToast();
     const [mobileOpen, setMobileOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+    // Badge số đơn chờ duyệt cọc trên menu (F10)
+    const pendingApprovalCount = usePendingApprovalCount();
     const [user, setUser] = useState<AuthUserSession>(initialUser);
 
     useEffect(() => {
@@ -73,6 +76,7 @@ function ManagerSidebarLayoutInner({ user: initialUser, children, branchName }: 
                 mobileOpen={mobileOpen}
                 onMobileClose={() => setMobileOpen(false)}
                 branchName={branchName}
+                badgeCounts={{ "/manager/booking-approvals": pendingApprovalCount }}
             />
 
             <div className="flex-1 flex flex-col min-w-0 p-4 gap-0">

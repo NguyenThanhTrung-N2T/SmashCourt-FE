@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  formatDepositPercent,
   getCancelSourceText,
   getCashRefundNotice,
   getRefundDisplay,
   getStaffCancelReasonText,
   getStaffDepositSummary,
 } from "@/src/features/booking/shared/utils/bookingStatus";
-import { getCancelReasonText as getCustomerCancelReasonText } from "@/src/features/booking/customer/utils/bookingStatus";
+import {
+  getCancelReasonText as getCustomerCancelReasonText,
+  getPaidAmountForRefund,
+} from "@/src/features/booking/customer/utils/bookingStatus";
 
 // F1: BE trả refundAmount = tổng MỌI khoản hoàn (kể cả đã xong), pendingRefundAmount = phần đang chờ nhân viên xác nhận.
 // BE trả 0 (không phải null) khi có Payment mà chưa có Refund; null khi đơn chưa có hóa đơn / thanh toán.
@@ -227,5 +231,88 @@ describe("getStaffDepositSummary (cọc 0)", () => {
   it("không có cọc và không có nguồn (đơn cũ) ⇒ null", () => {
     assert.equal(getStaffDepositSummary({ ...base, depositAmount: null, depositSource: null }), null);
     assert.equal(getStaffDepositSummary({ ...base, depositAmount: 0, depositSource: null }), null);
+  });
+});
+
+// F9: nhãn tỷ lệ cọc giữ tới 2 chữ số thập phân (trap #21: 0.0715 không được thành "7%")
+describe("formatDepositPercent", () => {
+  const cases: Array<[number | null | undefined, string]> = [
+    [0.3, "30%"],
+    [0.5, "50%"],
+    [1, "100%"],
+    [0, "0%"],
+    [0.0715, "7.15%"],
+    [0.125, "12.5%"],
+    [0.0001, "0.01%"],
+    [null, ""],
+    [undefined, ""],
+    [Number.NaN, ""],
+  ];
+  for (const [rate, expected] of cases) {
+    it(`${String(rate)} ⇒ "${expected}"`, () => assert.equal(formatDepositPercent(rate), expected));
+  }
+});
+
+// F9: ba trạng thái thanh toán và nguồn cọc dự phòng ở màn nhân viên
+describe("getStaffDepositSummary (trạng thái thanh toán, nguồn)", () => {
+  const paid = {
+    depositAmount: 154440,
+    depositRate: 0.0715,
+    depositSource: "MANAGER" as const,
+    finalTotal: 2160000,
+    remainingAmount: 2005560,
+  };
+
+  it("UNPAID ⇒ 'Cọc phải trả', nhãn tỷ lệ lẻ, không có dòng còn lại", () => {
+    const summary = getStaffDepositSummary({ ...paid, paymentStatus: "UNPAID" });
+    assert.equal(summary?.isPaid, false);
+    assert.equal(summary?.depositLabel, "Cọc phải trả");
+    assert.equal(summary?.rateLabel, "7.15%");
+    assert.equal(summary?.remainingLabel, null);
+  });
+
+  it("PAID ⇒ 'Đã cọc', còn lại lấy remainingAmount của BE", () => {
+    const summary = getStaffDepositSummary({ ...paid, paymentStatus: "PAID", remainingAmount: 0 });
+    assert.equal(summary?.isPaid, true);
+    assert.equal(summary?.depositLabel, "Đã cọc");
+    assert.equal(summary?.remainingLabel, "Còn phải thu khi check-out");
+    assert.equal(summary?.remainingAmount, 0);
+  });
+
+  it("thiếu remainingAmount ⇒ tổng trừ cọc, không âm", () => {
+    const summary = getStaffDepositSummary({ ...paid, paymentStatus: "PARTIALLY_PAID", remainingAmount: null });
+    assert.equal(summary?.remainingAmount, 2005560);
+    const over = getStaffDepositSummary({ ...paid, paymentStatus: "PAID", remainingAmount: null, finalTotal: 100000 });
+    assert.equal(over?.remainingAmount, 0);
+  });
+
+  it("FULL_PAYMENT_FALLBACK ⇒ nguồn 'Dự phòng cọc 100%', 100%", () => {
+    const summary = getStaffDepositSummary({
+      depositAmount: 400000,
+      depositRate: 1,
+      depositSource: "FULL_PAYMENT_FALLBACK",
+      finalTotal: 400000,
+      remainingAmount: 0,
+      paymentStatus: "PAID",
+    });
+    assert.equal(summary?.sourceLabel, "Dự phòng cọc 100%");
+    assert.equal(summary?.rateLabel, "100%");
+  });
+});
+
+// F9: số đã trả để xem trước tiền hoàn chỉ tính khi đơn đã cọc online (PAID_ONLINE)
+describe("getPaidAmountForRefund", () => {
+  it("PAID_ONLINE ⇒ tiền cọc", () => {
+    assert.equal(getPaidAmountForRefund({ status: "PAID_ONLINE", depositAmount: 56666, finalTotal: 113332 }), 56666);
+  });
+
+  it("PAID_ONLINE thiếu cọc (đơn cũ trả đủ) ⇒ tổng tiền", () => {
+    assert.equal(getPaidAmountForRefund({ status: "PAID_ONLINE", depositAmount: null, finalTotal: 113332 }), 113332);
+  });
+
+  it("chưa trả (PENDING, PENDING_APPROVAL, CONFIRMED) ⇒ 0", () => {
+    for (const status of ["PENDING", "PENDING_APPROVAL", "CONFIRMED"] as const) {
+      assert.equal(getPaidAmountForRefund({ status, depositAmount: 56666, finalTotal: 113332 }), 0, status);
+    }
   });
 });

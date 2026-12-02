@@ -9,14 +9,14 @@
 
 "use client";
 
-import { useState, useEffect, useRef } from "react";
 import { CheckCircle, XCircle, Clock, Warning, User, Phone, MapPin } from "@phosphor-icons/react";
 import { Button } from "@/src/shared/components/ui/Button";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Pagination } from "@/src/shared/components/ui/Pagination";
 import { Spinner } from "@/src/shared/components/feedback/Spinner";
 import { formatCurrency } from "@/src/shared/utils/date";
-import { formatCountdown, getSecondsRemaining } from "@/src/features/booking/shared/utils/bookingDeadline";
+import { formatCountdown } from "@/src/features/booking/shared/utils/bookingDeadline";
+import { useSecondsRemaining } from "@/src/features/booking/shared/hooks/useSecondsRemaining";
 import type { PendingApprovalBookingDto } from "@/src/features/booking-approval/shared/types/booking-approval.types";
 
 interface PendingApprovalTableProps {
@@ -35,34 +35,9 @@ interface PendingApprovalTableProps {
 }
 
 function CountdownBadge({ expiresAt, onExpired }: { expiresAt: string; onExpired?: () => void }) {
-  const [seconds, setSeconds] = useState<number | null>(null);
-  // Lần gọi onExpired mới nhất, để đổi callback không làm chạy lại đồng hồ
-  const onExpiredRef = useRef(onExpired);
-  useEffect(() => {
-    onExpiredRef.current = onExpired;
-  }, [onExpired]);
-
-  useEffect(() => {
-    // Chỉ báo hết hạn khi thấy đồng hồ đếm về 0 (đơn đã hết hạn sẵn lúc tải thì để lần tải lại định kỳ 60 giây lo)
-    let wasCountingDown = false;
-    let hasNotified = false;
-
-    const update = () => {
-      const remaining = getSecondsRemaining(expiresAt, Date.now());
-      setSeconds(remaining);
-      if (remaining === null) return;
-      if (remaining > 0) {
-        wasCountingDown = true;
-      } else if (wasCountingDown && !hasNotified) {
-        hasNotified = true;
-        onExpiredRef.current?.();
-      }
-    };
-
-    update();
-    const interval = setInterval(update, 1000);
-    return () => clearInterval(interval);
-  }, [expiresAt]);
+  // Đồng hồ dùng chung (F11): chỉ báo hết hạn khi thấy đồng hồ đếm về 0
+  // (đơn đã hết hạn sẵn lúc tải thì để lần tải lại định kỳ 60 giây lo)
+  const seconds = useSecondsRemaining(expiresAt, onExpired);
 
   if (seconds === null) return <span>—</span>;
 

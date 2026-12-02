@@ -4,5 +4,5 @@
  * Components shared between booking history and new booking pages.
  */
 
-export { BookingForm } from "./BookingForm";
 export { PaymentResult } from "./PaymentResult";
+export { PaymentError } from "./PaymentError";

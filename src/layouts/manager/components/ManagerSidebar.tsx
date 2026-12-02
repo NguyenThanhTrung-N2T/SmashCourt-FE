@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { SmartImage } from "@/src/shared/components/ui/SmartImage";
+import { Badge } from "@/src/shared/components/ui/Badge";
 import { usePathname } from "next/navigation";
 import {
   SignOut,
@@ -19,7 +20,13 @@ type SidebarProps = {
   mobileOpen: boolean;
   onMobileClose: () => void;
   branchName?: string;
+  /** Số hiện trên mục menu theo `href` (VD số đơn chờ duyệt, F10); 0 hoặc thiếu thì không hiện. */
+  badgeCounts?: Partial<Record<string, number>>;
 };
+
+function formatBadgeCount(count: number) {
+  return count > 99 ? "99+" : String(count);
+}
 
 const menuItems = MANAGER_NAV.filter((item) => item.href !== "/manager/settings");
 const sysItems = MANAGER_NAV.filter((item) => item.href === "/manager/settings");
@@ -29,6 +36,7 @@ export default function ManagerSidebar({
   onLogout,
   mobileOpen,
   onMobileClose,
+  badgeCounts,
 }: SidebarProps) {
   const pathname = usePathname();
 
@@ -60,6 +68,11 @@ export default function ManagerSidebar({
                 }`}
             />
             <span className="text-sm">{item.label}</span>
+            {(badgeCounts?.[item.href] ?? 0) > 0 && (
+              <Badge variant="warning" size="sm" className="ml-auto">
+                {formatBadgeCount(badgeCounts?.[item.href] ?? 0)}
+              </Badge>
+            )}
           </Link>
         );
       })}
