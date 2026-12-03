@@ -18,8 +18,9 @@ export interface Sc6Report {
 
 /** Mốc bắt đầu / kết thúc của một nhóm kịch bản */
 export class Sc6Window {
-  readonly from = new Date();
   to: Date | null = null;
+
+  constructor(readonly from: Date = new Date()) {}
 
   close(): void {
     this.to = new Date();

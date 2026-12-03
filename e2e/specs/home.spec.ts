@@ -4,14 +4,10 @@ import { apiFor, createOnlineBooking } from "../helpers/api";
 import { expect, test } from "../helpers/actors";
 import { getBooking, getInvoice } from "../helpers/db";
 import { fullLoad } from "../helpers/nav";
+import { vnDate } from "../helpers/slots";
 import { step } from "../helpers/step";
 import { payFake } from "../helpers/vnpay";
 import { loadRun } from "../setup/env";
-
-// yyyy-MM-dd theo giờ VN, cộng `days` ngày
-function vnDate(days: number): string {
-  return new Date(Date.now() + 7 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10);
-}
 
 test("Khung kiểm thử: trang chủ mở được và khách đã đăng nhập", async ({ actor }) => {
   const page = await actor("CUS-STD");

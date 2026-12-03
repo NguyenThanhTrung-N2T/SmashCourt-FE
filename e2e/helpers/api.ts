@@ -120,6 +120,7 @@ export interface OnlineBookingResult {
   finalTotal: number;
   depositRate: number | null;
   depositAmount: number | null;
+  remainingAmount: number | null;
   depositSource: string | null;
   approvalExpiresAt: string | null;
 }

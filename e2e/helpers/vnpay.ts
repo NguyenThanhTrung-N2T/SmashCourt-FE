@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { getPendingVnPay, type PaymentRow } from "./db";
 import { env } from "../setup/env";
+import { fullLoad } from "./nav";
 
 /** Mã kết quả VNPay dùng trong kịch bản: 00 thành công, 24 khách hủy giao dịch */
 export type VnPayResponseCode = "00" | "24";
@@ -84,6 +85,6 @@ export async function payFake(bookingId: string, code: VnPayResponseCode = "00",
   const payment = await getPendingVnPay(bookingId);
   const query = signedResult(payment, code);
   const ipn = await sendIpn(query);
-  if (page) await page.goto(`/payment/result?${query.toString()}`);
+  if (page) await fullLoad(page, `/payment/result?${query.toString()}`);
   return ipn;
 }

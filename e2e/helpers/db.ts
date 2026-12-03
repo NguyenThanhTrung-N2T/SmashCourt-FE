@@ -50,6 +50,8 @@ export interface BookingRow extends QueryResultRow {
   id: string;
   booking_code: string;
   status: string;
+  source: string;
+  cancelled_at: Date | null;
   cancel_reason: string | null;
   cancel_source: string | null;
   tadss_decision_id: string | null;
@@ -61,7 +63,7 @@ export interface BookingRow extends QueryResultRow {
 
 export async function getBooking(idOrCode: string): Promise<BookingRow> {
   const rows = await query<BookingRow>(
-    `select id, booking_code, status, cancel_reason, cancel_source, tadss_decision_id, approval_expires_at, approval_result,
+    `select id, booking_code, status, source, cancelled_at, cancel_reason, cancel_source, tadss_decision_id, approval_expires_at, approval_result,
             tadss_outcome_reported_at, cancel_refund_percent
        from bookings where id::text = $1 or booking_code = $1`,
     [idOrCode],
@@ -116,6 +118,20 @@ export async function getPendingVnPay(bookingId: string): Promise<PaymentRow> {
   return pending[pending.length - 1];
 }
 
+/** Khóa slot còn hạn của đơn */
+export async function getActiveSlotLocks(bookingId: string): Promise<{ court_id: string; expires_at: Date }[]> {
+  return query(`select court_id, expires_at from slot_locks where booking_id = $1 and expires_at > now() order by expires_at`, [bookingId]);
+}
+
+/** Số khoản hoàn tiền của đơn */
+export async function countRefunds(bookingId: string): Promise<number> {
+  const rows = await query<{ n: string }>(
+    `select count(*) as n from refunds r join payments p on p.id = r.payment_id join invoices i on i.id = p.invoice_id where i.booking_id = $1`,
+    [bookingId],
+  );
+  return Number(rows[0].n);
+}
+
 /** Rút hạn duyệt còn `seconds` giây (handoff Mục 4.4); job hết hạn duyệt chạy mỗi phút */
 export async function shortenApprovalDeadline(bookingId: string, seconds = 60): Promise<void> {
   await query(`update bookings set approval_expires_at = now() + make_interval(secs => $2) where id = $1`, [bookingId, seconds]);
@@ -133,26 +149,53 @@ export async function shortenPaymentDeadline(bookingId: string, seconds = 60): P
 
 export interface DecisionRow extends QueryResultRow {
   decision_id: string;
+  reservation_id: string;
+  role: string;
   status: string;
+  strategy_version: string | null;
   deposit_rate: string | null;
   deposit_amount: string | null;
   reason_code: string | null;
+  execution_type: string;
   fallback_used: boolean;
   approval_expires_at: Date | null;
+  idempotency_key: string | null;
+  correlation_id: string | null;
 }
+
+const DECISION_COLUMNS = `decision_id, reservation_id, role, status, strategy_version, deposit_rate, deposit_amount, reason_code, execution_type,
+            fallback_used, approval_expires_at, idempotency_key, correlation_id`;
 
 export async function getDecision(decisionId: string): Promise<DecisionRow> {
   const rows = await queryTadss<DecisionRow>(
-    `select decision_id, status, deposit_rate, deposit_amount, reason_code, fallback_used, approval_expires_at
-       from tadss.decision_executions where decision_id = $1 order by created_at desc limit 1`,
+    `select ${DECISION_COLUMNS} from tadss.decision_executions where decision_id = $1 order by created_at desc limit 1`,
     [decisionId],
   );
   if (rows.length !== 1) throw new Error(`E2E: TADSS không có quyết định ${decisionId}`);
   return rows[0];
 }
 
-export async function getOverrides(decisionId: string): Promise<{ action: string; deposit_rate: string | null; idempotency_key: string }[]> {
-  return queryTadss(`select action, deposit_rate, idempotency_key from tadss.decision_overrides where decision_id = $1 order by created_at`, [decisionId]);
+/** K-DEC: các dòng `PRIMARY` của booking (đặc tả E2E Mục 4.3 đòi đúng một dòng) */
+export async function getPrimaryDecisions(bookingId: string): Promise<DecisionRow[]> {
+  return queryTadss<DecisionRow>(
+    `select ${DECISION_COLUMNS} from tadss.decision_executions where reservation_id = $1 and role = 'PRIMARY' order by created_at`,
+    [bookingId],
+  );
+}
+
+export interface OverrideRow extends QueryResultRow {
+  action: string;
+  deposit_rate: string | null;
+  deposit_amount: string | null;
+  actor_id: string;
+  idempotency_key: string;
+}
+
+export async function getOverrides(decisionId: string): Promise<OverrideRow[]> {
+  return queryTadss<OverrideRow>(
+    `select action, deposit_rate, deposit_amount, actor_id, idempotency_key from tadss.decision_overrides where decision_id = $1 order by created_at`,
+    [decisionId],
+  );
 }
 
 export async function getOutcomes(decisionId: string): Promise<{ outcome: string; occurred_at: Date }[]> {

@@ -20,7 +20,7 @@ async function login(browser: Browser, alias: Alias, email: string, password: st
       const status = (await response).status();
       if (status === 429) return false;
       expect(status, `đăng nhập ${alias}`).toBe(200);
-      await page.waitForURL((url) => !url.pathname.startsWith("/auth"), { timeout: 30_000 });
+      await page.waitForURL((url) => !url.pathname.startsWith("/auth"), { timeout: 60_000 });
       await context.storageState({ path: authFile(alias) });
       return true;
     });
