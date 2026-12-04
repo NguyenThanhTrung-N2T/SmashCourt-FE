@@ -1,10 +1,9 @@
 // Nhóm A — smoke, Gate M7 (plan F17 Mục 4; đặc tả E2E Mục 5): E2E-01 (+ biến thể V1–V3), E2E-02, E2E-03, E2E-04, E2E-14;
 // cuối nhóm kiểm dồn K-OUT (job báo outcome của BE chạy 5 phút một lần) và K-SC6 cho cả khoảng thời gian của nhóm.
 // Số cọc đối chiếu ở bốn nơi: giao diện, response của BE, link VNPay, DB của BE và TADSS.
-import type { Page, Response } from "@playwright/test";
-import { apiFor, BeApiError, cancelAsCustomer, createOnlineBooking, type BeApi, type CourtSlot, type OnlineBookingResult } from "../helpers/api";
+import { apiFor, BeApiError, createOnlineBooking } from "../helpers/api";
 import { expect, test } from "../helpers/actors";
-import { fillBookingWizard, interceptVnPay, submitBooking, vnPayAmount, type SubmitResult, type UiSlot } from "../helpers/booking-ui";
+import { fillBookingWizard, interceptVnPay, submitBooking, vnPayAmount } from "../helpers/booking-ui";
 import {
   countRefunds,
   getActiveSlotLocks,
@@ -14,15 +13,28 @@ import {
   getOutcomes,
   getOverrides,
   getPayments,
-  getPrimaryDecisions,
-  query,
   shortenApprovalDeadline,
-  type BookingRow,
-  type DecisionRow,
 } from "../helpers/db";
 import { closedSc6Window, expectOutcome, loadGroup } from "../helpers/group";
 import { fullLoad, goTo } from "../helpers/nav";
 import { runSc6 } from "../helpers/sc6";
+import {
+  created,
+  envelope,
+  historyCard,
+  kDec,
+  latestBookingOf,
+  num,
+  queueRow,
+  rebookAndCancel,
+  secondsBetween,
+  slotOn,
+  waitForPost,
+  QUEUE_URL as QUEUE,
+  type ApprovalResponse,
+  type BookingDetail,
+  type Slot,
+} from "../helpers/scenario";
 import { expectedRate, moneyText, parseBeDate, roundVnd, toHhmm, vnDate, vnInstant, vnMinutesNow } from "../helpers/slots";
 import { step } from "../helpers/step";
 import { expectToast } from "../helpers/toasts";
@@ -32,114 +44,12 @@ import { loadRun } from "../setup/env";
 const GROUP = "A";
 /** Kịch bản không cần giờ gần đặt slot 20 ngày tới (đặc tả E2E Mục 3.2); 18:00 là giờ cao điểm mọi ngày trong tuần */
 const FAR_DAYS = 20;
-const QUEUE_URL = "/manager/booking-approvals";
+const QUEUE_URL = QUEUE.manager;
 const REVIEW_REASON = "E2E: khách quen, đã gọi điện xác nhận sẽ đến đúng giờ";
-
-// ===== Dựng slot và đọc response =====
-
-interface Slot {
-  ui: UiSlot;
-  api: CourtSlot[];
-  date: string;
-  start: string;
-  end: string;
-}
 
 /** Một sân thường của chi nhánh thử A (`index` 0…4 ⇒ "E2E Sân 1…5") */
 function slotA(index: number, start: string, end: string, date = vnDate(FAR_DAYS)): Slot {
-  const branch = loadRun().branches.A;
-  return {
-    ui: { branchName: branch.name, courtTypeName: "Tiêu chuẩn", courtNames: [`E2E Sân ${index + 1}`], date, start, end },
-    api: [{ courtId: branch.standardCourtIds[index], start, end }],
-    date,
-    start,
-    end,
-  };
-}
-
-function created(result: SubmitResult): OnlineBookingResult {
-  if (result.status !== 201 || !result.data) {
-    throw new Error(`E2E: đặt sân không thành công: HTTP ${result.status} ${result.code ?? ""} ${result.message ?? ""}`.trim());
-  }
-  return result.data;
-}
-
-interface Envelope<T> {
-  code?: string;
-  message?: string;
-  data?: T | null;
-}
-
-async function envelope<T>(response: Response): Promise<Envelope<T>> {
-  return (await response.json().catch(() => ({}))) as Envelope<T>;
-}
-
-function waitForPost(page: Page, pathPart: string): Promise<Response> {
-  return page.waitForResponse((r) => r.url().includes(pathPart) && r.request().method() === "POST");
-}
-
-/** Chi tiết đơn (`BookingDto`) — chỉ các trường kịch bản đối chiếu */
-interface BookingDetail {
-  status: string;
-  depositRate: number | null;
-  depositAmount: number | null;
-  remainingAmount: number | null;
-  depositSource: string | null;
-  approvalReasonCode: string | null;
-  cancelSource: string | null;
-  cancelReason: string | null;
-  cancelledByName: string | null;
-  cancelledAt: string | null;
-}
-
-/** Kết quả duyệt / từ chối (`POST /api/bookings/{id}/approve|reject`) */
-interface ApprovalResponse {
-  approvalResult: string;
-  status: string;
-  depositSource: string | null;
-  depositRate: number | null;
-  depositAmount: number | null;
-  remainingAmount: number | null;
-  expiresAt: string | null;
-}
-
-const num = (value: string | null): number | null => (value === null ? null : Number(value));
-
-function secondsBetween(a: Date, b: Date): number {
-  return Math.abs(a.getTime() - b.getTime()) / 1000;
-}
-
-/** K-DEC (đặc tả E2E Mục 4.3): đúng một dòng PRIMARY của booking, khớp decision của BE, idempotency = bookingId */
-async function kDec(booking: BookingRow): Promise<DecisionRow> {
-  const rows = await getPrimaryDecisions(booking.id);
-  expect(rows, "K-DEC: đúng một quyết định PRIMARY cho booking").toHaveLength(1);
-  const decision = rows[0];
-  expect(decision.decision_id).toBe(booking.tadss_decision_id);
-  expect(decision.idempotency_key).toBe(booking.id);
-  expect(decision.correlation_id).not.toBeNull();
-  return decision;
-}
-
-function queueRow(page: Page, bookingCode: string) {
-  return page.locator("tr", { hasText: bookingCode });
-}
-
-function historyCard(page: Page, bookingCode: string) {
-  return page.locator("div.rounded-xl.border-2", { hasText: bookingCode });
-}
-
-/** Booking mới nhất của khách trong DB (đơn bị từ chối không trả `data`) */
-async function latestBookingOf(customerId: string): Promise<BookingRow> {
-  const rows = await query<{ id: string }>(`select id from bookings where customer_id = $1 order by created_at desc limit 1`, [customerId]);
-  if (rows.length !== 1) throw new Error("E2E: khách chưa có booking nào");
-  return getBooking(rows[0].id);
-}
-
-/** Khách khác đặt lại đúng slot (slot đã được nhả) rồi tự hủy để không để hết hạn (đặc tả E2E Mục 4.6) */
-async function rebookAndCancel(api: BeApi, slot: Slot): Promise<OnlineBookingResult> {
-  const again = await createOnlineBooking(api, slot.date, slot.api);
-  await cancelAsCustomer(api, again.bookingId);
-  return again;
+  return slotOn("A", "standard", [index], start, end, date);
 }
 
 // ===== E2E-01 =====

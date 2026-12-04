@@ -1,0 +1,139 @@
+// Phần dùng chung giữa các nhóm kịch bản: dựng slot trên chi nhánh thử, đọc response của BE, kiểm K-DEC, tìm dòng hàng chờ / thẻ lịch sử.
+import { spawnSync } from "node:child_process";
+import { expect, type Page, type Response } from "@playwright/test";
+import { cancelAsCustomer, createOnlineBooking, type BeApi, type CourtSlot, type OnlineBookingResult } from "./api";
+import type { SubmitResult, UiSlot } from "./booking-ui";
+import { getBooking, getPrimaryDecisions, query, type BookingRow, type DecisionRow } from "./db";
+import { loadRun } from "../setup/env";
+
+export const QUEUE_URL = { manager: "/manager/booking-approvals", owner: "/owner/booking-approvals" } as const;
+
+// ===== Slot =====
+
+export interface Slot {
+  ui: UiSlot;
+  api: CourtSlot[];
+  date: string;
+  start: string;
+  end: string;
+}
+
+/**
+ * Slot trên chi nhánh thử `branch`: sân thường `index` 0…4 ("E2E Sân 1…5") hoặc sân VIP 0…1 ("E2E VIP 1…2").
+ * Truyền nhiều chỉ số thì đặt cùng khung giờ trên nhiều sân.
+ */
+export function slotOn(branch: "A" | "B", kind: "standard" | "vip", indexes: number[], start: string, end: string, date: string): Slot {
+  const data = loadRun().branches[branch];
+  const ids = kind === "standard" ? data.standardCourtIds : data.vipCourtIds;
+  const names = indexes.map((i) => (kind === "standard" ? `E2E Sân ${i + 1}` : `E2E VIP ${i + 1}`));
+  return {
+    ui: { branchName: data.name, courtTypeName: kind === "standard" ? "Tiêu chuẩn" : "VIP", courtNames: names, date, start, end },
+    api: indexes.map((i) => ({ courtId: ids[i], start, end })),
+    date,
+    start,
+    end,
+  };
+}
+
+// ===== Response của BE =====
+
+export function created(result: SubmitResult): OnlineBookingResult {
+  if (result.status !== 201 || !result.data) {
+    throw new Error(`E2E: đặt sân không thành công: HTTP ${result.status} ${result.code ?? ""} ${result.message ?? ""}`.trim());
+  }
+  return result.data;
+}
+
+export interface Envelope<T> {
+  code?: string;
+  message?: string;
+  data?: T | null;
+}
+
+export async function envelope<T>(response: Response): Promise<Envelope<T>> {
+  return (await response.json().catch(() => ({}))) as Envelope<T>;
+}
+
+export function waitForPost(page: Page, pathPart: string): Promise<Response> {
+  return page.waitForResponse((r) => r.url().includes(pathPart) && r.request().method() === "POST");
+}
+
+/** Chi tiết đơn (`BookingDto`) — chỉ các trường kịch bản đối chiếu */
+export interface BookingDetail {
+  status: string;
+  source: string;
+  finalTotal: number;
+  depositRate: number | null;
+  depositAmount: number | null;
+  remainingAmount: number | null;
+  depositSource: string | null;
+  approvalExpiresAt: string | null;
+  approvalReasonCode: string | null;
+  cancelSource: string | null;
+  cancelReason: string | null;
+  cancelledByName: string | null;
+  cancelledAt: string | null;
+}
+
+/** Kết quả duyệt / từ chối (`POST /api/bookings/{id}/approve|reject`) */
+export interface ApprovalResponse {
+  approvalResult: string;
+  status: string;
+  depositSource: string | null;
+  depositRate: number | null;
+  depositAmount: number | null;
+  remainingAmount: number | null;
+  expiresAt: string | null;
+}
+
+export const num = (value: string | null): number | null => (value === null ? null : Number(value));
+
+export function secondsBetween(a: Date, b: Date): number {
+  return Math.abs(a.getTime() - b.getTime()) / 1000;
+}
+
+// ===== Kiểm dùng lại =====
+
+/** K-DEC (đặc tả E2E Mục 4.3): đúng một dòng PRIMARY của booking, khớp decision của BE, idempotency = bookingId */
+export async function kDec(booking: BookingRow): Promise<DecisionRow> {
+  const rows = await getPrimaryDecisions(booking.id);
+  expect(rows, "K-DEC: đúng một quyết định PRIMARY cho booking").toHaveLength(1);
+  const decision = rows[0];
+  expect(decision.decision_id).toBe(booking.tadss_decision_id);
+  expect(decision.idempotency_key).toBe(booking.id);
+  expect(decision.correlation_id).not.toBeNull();
+  return decision;
+}
+
+export function queueRow(page: Page, bookingCode: string) {
+  return page.locator("tr", { hasText: bookingCode });
+}
+
+export function historyCard(page: Page, bookingCode: string) {
+  return page.locator("div.rounded-xl.border-2", { hasText: bookingCode });
+}
+
+/** Booking mới nhất của khách trong DB (đơn bị từ chối không trả `data`) */
+export async function latestBookingOf(customerId: string): Promise<BookingRow> {
+  const rows = await query<{ id: string }>(`select id from bookings where customer_id = $1 order by created_at desc limit 1`, [customerId]);
+  if (rows.length !== 1) throw new Error("E2E: khách chưa có booking nào");
+  return getBooking(rows[0].id);
+}
+
+/** Khách khác đặt lại đúng slot (slot đã được nhả) rồi tự hủy để không để hết hạn (đặc tả E2E Mục 4.6) */
+export async function rebookAndCancel(api: BeApi, slot: Slot): Promise<OnlineBookingResult> {
+  const again = await createOnlineBooking(api, slot.date, slot.api);
+  await cancelAsCustomer(api, again.bookingId);
+  return again;
+}
+
+/**
+ * Số request override tới TADSS cho `decisionId` từ mốc `since`, đếm trong log request của container TADSS trên máy deploy
+ * (Serilog ghi một dòng hoàn tất cho mỗi request, có đường dẫn `/decisions/{id}/override`; E2E-12 bước 4).
+ */
+export function tadssOverrideRequests(decisionId: string, since: Date): number {
+  const container = process.env.E2E_TADSS_CONTAINER ?? "tadss-runtime";
+  const result = spawnSync("docker", ["logs", "--since", since.toISOString(), container], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0) throw new Error(`E2E: không đọc được log của ${container}: ${(result.stderr ?? "").slice(0, 200)}`);
+  return `${result.stdout}\n${result.stderr}`.split(/\r?\n/).filter((line) => line.includes(`${decisionId}/override`)).length;
+}

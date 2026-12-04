@@ -28,7 +28,13 @@ interface Envelope<T> {
   data?: T;
 }
 
-async function send<T>(method: string, path: string, init: { token?: string; cookie?: string; body?: unknown } = {}): Promise<{ data: T; response: Response }> {
+/** Response chưa diễn giải: HTTP status và body JSON (hoặc `null` nếu body rỗng / không phải JSON) */
+export interface RawResponse {
+  status: number;
+  body: Record<string, unknown> | null;
+}
+
+async function fetchBe(method: string, path: string, init: { token?: string; cookie?: string; body?: unknown }): Promise<{ response: Response; text: string }> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
   if (init.cookie) headers.Cookie = init.cookie;
@@ -38,7 +44,26 @@ async function send<T>(method: string, path: string, init: { token?: string; coo
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
-  const text = await response.text();
+  return { response, text: await response.text() };
+}
+
+function parseJson(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = text ? JSON.parse(text) : null;
+    return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Gọi BE không kèm đăng nhập, trả nguyên status + body (E2E-08: 401 không theo envelope) */
+export async function rawRequest(method: string, path: string, body?: unknown): Promise<RawResponse> {
+  const { response, text } = await fetchBe(method, path, { body });
+  return { status: response.status, body: parseJson(text) };
+}
+
+async function send<T>(method: string, path: string, init: { token?: string; cookie?: string; body?: unknown } = {}): Promise<{ data: T; response: Response }> {
+  const { response, text } = await fetchBe(method, path, init);
   let envelope: Envelope<T> = {};
   try {
     envelope = text ? (JSON.parse(text) as Envelope<T>) : {};
@@ -73,6 +98,12 @@ export class BeApi {
 
   async post<T>(path: string, body?: unknown): Promise<T> {
     return (await send<T>("POST", path, { token: await this.token(), body: body ?? {} })).data;
+  }
+
+  /** Gọi cùng phiên nhưng không ném lỗi: trả nguyên status + body (kiểm 403 / 409 và dạng body) */
+  async raw(method: string, path: string, body?: unknown): Promise<RawResponse> {
+    const { response, text } = await fetchBe(method, path, { token: await this.token(), body: method === "GET" ? undefined : (body ?? {}) });
+    return { status: response.status, body: parseJson(text) };
   }
 }
 

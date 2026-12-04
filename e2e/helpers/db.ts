@@ -57,6 +57,7 @@ export interface BookingRow extends QueryResultRow {
   tadss_decision_id: string | null;
   approval_expires_at: Date | null;
   approval_result: string | null;
+  approval_resolved_by: string | null;
   tadss_outcome_reported_at: Date | null;
   cancel_refund_percent: string | null;
 }
@@ -64,7 +65,7 @@ export interface BookingRow extends QueryResultRow {
 export async function getBooking(idOrCode: string): Promise<BookingRow> {
   const rows = await query<BookingRow>(
     `select id, booking_code, status, source, cancelled_at, cancel_reason, cancel_source, tadss_decision_id, approval_expires_at, approval_result,
-            tadss_outcome_reported_at, cancel_refund_percent
+            approval_resolved_by, tadss_outcome_reported_at, cancel_refund_percent
        from bookings where id::text = $1 or booking_code = $1`,
     [idOrCode],
   );
@@ -132,6 +133,15 @@ export async function countRefunds(bookingId: string): Promise<number> {
   return Number(rows[0].n);
 }
 
+/** Các khoản hoàn tiền của đơn (số tiền, trạng thái) */
+export async function getRefunds(bookingId: string): Promise<{ amount: string; refund_percent: string | null; status: string }[]> {
+  return query(
+    `select r.amount, r.refund_percent, r.status from refunds r join payments p on p.id = r.payment_id join invoices i on i.id = p.invoice_id
+      where i.booking_id = $1 order by r.created_at`,
+    [bookingId],
+  );
+}
+
 /** Rút hạn duyệt còn `seconds` giây (handoff Mục 4.4); job hết hạn duyệt chạy mỗi phút */
 export async function shortenApprovalDeadline(bookingId: string, seconds = 60): Promise<void> {
   await query(`update bookings set approval_expires_at = now() + make_interval(secs => $2) where id = $1`, [bookingId, seconds]);
@@ -181,6 +191,12 @@ export async function getPrimaryDecisions(bookingId: string): Promise<DecisionRo
     `select ${DECISION_COLUMNS} from tadss.decision_executions where reservation_id = $1 and role = 'PRIMARY' order by created_at`,
     [bookingId],
   );
+}
+
+/** Số quyết định TADSS (mọi vai trò) gắn với booking — K-NODEC khi bằng 0 */
+export async function countDecisions(bookingId: string): Promise<number> {
+  const rows = await queryTadss<{ n: string }>(`select count(*) as n from tadss.decision_executions where reservation_id = $1`, [bookingId]);
+  return Number(rows[0].n);
 }
 
 export interface OverrideRow extends QueryResultRow {

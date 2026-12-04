@@ -43,3 +43,10 @@ export async function recordedToasts(page: Page): Promise<string[]> {
 export async function clearRecordedToasts(page: Page): Promise<void> {
   await page.evaluate(() => sessionStorage.removeItem("__e2eToasts"));
 }
+
+/** Chờ tới khi bộ ghi (cài bằng `recordToasts`) đã thấy một toast chứa `text` — kể cả toast đã tự tắt */
+export async function expectRecordedToast(page: Page, text: string, timeout = 15_000): Promise<void> {
+  await expect
+    .poll(async () => (await recordedToasts(page)).some((t) => t.includes(text)), { message: `toast "${text}"`, timeout })
+    .toBe(true);
+}
