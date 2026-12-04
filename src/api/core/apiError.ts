@@ -91,6 +91,15 @@ export function getAuthFieldError(
 }
 
 /**
+ * Lỗi khi đổi refresh token có nghĩa là phiên đã hết thật hay không.
+ * BE trả 401 cho mọi trường hợp hết phiên (không có / hết hạn / đã thu hồi refresh token, tài khoản bị khóa hoặc không còn).
+ * Lỗi mạng (request không tới BE), 429, 5xx chỉ là tạm thời: phải giữ phiên để tải lại hoặc thử lại vẫn vào được.
+ */
+export function isSessionEndedError(error: unknown): boolean {
+  return error instanceof AuthApiError && error.status === 401;
+}
+
+/**
  * Build error for expired session
  */
 export function buildExpiredSessionError(): AuthApiError {

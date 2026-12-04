@@ -10,6 +10,7 @@ export {
   hasAuthErrorCode,
   getAuthFieldError,
   buildExpiredSessionError,
+  isSessionEndedError,
 } from "./apiError";
 
 // HTTP client

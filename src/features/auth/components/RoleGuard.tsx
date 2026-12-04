@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, ReactNode } from "react";
+import { useCallback, useEffect, useState, ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { WifiSlash } from "@phosphor-icons/react";
 import {
     getAccessToken,
     getAuthUser,
@@ -10,6 +11,8 @@ import {
     type AuthUserSession
 } from "../session/sessionStore";
 import { authRefresh } from "@/src/api/auth.api";
+import { isSessionEndedError } from "@/src/api/core/apiError";
+import { Button } from "@/src/shared/components/ui/Button";
 
 interface RoleGuardProps {
     children: (user: AuthUserSession) => ReactNode; // We use a function as children (Render Prop)
@@ -20,6 +23,21 @@ export function RoleGuard({ children, allowedRole }: RoleGuardProps) {
     const router = useRouter();
     const [user, setUser] = useState<AuthUserSession | null>(null);
     const [isReady, setIsReady] = useState(false);
+    // Lỗi tạm thời khi đổi refresh token (mất mạng, 429, 5xx): giữ phiên, cho thử lại thay vì đăng xuất
+    const [isOffline, setIsOffline] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+
+    const retry = useCallback(() => {
+        setIsOffline(false);
+        setAttempt((n) => n + 1);
+    }, []);
+
+    // Có mạng trở lại thì tự thử lại
+    useEffect(() => {
+        if (!isOffline) return;
+        window.addEventListener("online", retry);
+        return () => window.removeEventListener("online", retry);
+    }, [isOffline, retry]);
 
     useEffect(() => {
         let isMounted = true;
@@ -59,8 +77,17 @@ export function RoleGuard({ children, allowedRole }: RoleGuardProps) {
                 setAccessToken(data.accessToken);
                 const refreshedUser = getAuthUser();
 
-                if (!refreshedUser || refreshedUser.role.toUpperCase() !== allowedRole.toUpperCase()) {
-                    throw new Error("Invalid role");
+                if (!refreshedUser) {
+                    clearAuthSession();
+                    router.replace("/auth/login");
+                    return;
+                }
+
+                // Phiên hợp lệ nhưng trang thuộc vai trò khác: về trang chủ (tự chuyển tới trang của vai trò mình) như nhánh còn token,
+                // không đăng xuất — quyền vẫn do BE chặn (403)
+                if (refreshedUser.role.toUpperCase() !== allowedRole.toUpperCase()) {
+                    router.replace("/");
+                    return;
                 }
 
                 if (isMounted) {
@@ -68,15 +95,39 @@ export function RoleGuard({ children, allowedRole }: RoleGuardProps) {
                     setIsReady(true);
                 }
             } catch (err) {
+                // Chỉ BE báo phiên đã hết (401) mới đăng xuất; lỗi mạng / 429 / 5xx giữ phiên để thử lại
+                if (isSessionEndedError(err)) {
+                    clearAuthSession();
+                    router.replace("/auth/login");
+                    return;
+                }
                 console.error("Auth Guard Error:", err);
-                clearAuthSession();
-                router.replace("/auth/login");
+                if (isMounted) setIsOffline(true);
             }
         }
 
         checkAuth();
         return () => { isMounted = false; };
-    }, [allowedRole, router]);
+    }, [allowedRole, router, attempt]);
+
+    if (isOffline) {
+        return (
+            <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
+                <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-surface-2 text-muted">
+                        <WifiSlash className="h-8 w-8" />
+                    </div>
+                    <h3 className="text-lg font-black tracking-tight text-foreground">
+                        Không kết nối được máy chủ
+                    </h3>
+                    <p className="text-sm text-muted">
+                        Bạn vẫn đang đăng nhập. Kiểm tra kết nối mạng rồi thử lại, trang sẽ tự tải lại khi có mạng.
+                    </p>
+                    <Button onClick={retry}>Thử lại</Button>
+                </div>
+            </div>
+        );
+    }
 
     if (!isReady || !user) {
         return (

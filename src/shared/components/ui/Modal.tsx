@@ -46,6 +46,7 @@ export function Modal({
       document.body.style.overflow = "unset";
     };
   }, [isOpen]);
+  const titleId = React.useId();
 
   if (!isOpen) return null;
 
@@ -60,6 +61,9 @@ export function Modal({
 
         {/* Content */}
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
           className={cn(
             "relative w-full animate-slide-up rounded-2xl border-2 border-white/40 bg-surface-1 shadow-2xl flex flex-col max-h-[90vh]",
             shadowBorders[maxWidth],
@@ -76,7 +80,7 @@ export function Modal({
               )}
               <div>
                 {subtitle && <p className="text-xs font-bold uppercase tracking-wider text-white/70">{subtitle}</p>}
-                <h2 className="text-lg font-bold text-white">{title}</h2>
+                <h2 id={titleId} className="text-lg font-bold text-white">{title}</h2>
               </div>
             </div>
             <button

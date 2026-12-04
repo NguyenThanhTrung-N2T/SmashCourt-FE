@@ -12,11 +12,14 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
 }
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
- ({ className, label, error, leftIcon, rightIcon, ...props }, ref) => {
+ ({ className, label, error, leftIcon, rightIcon, id, ...props }, ref) => {
+ // Gắn nhãn với ô nhập (bấm nhãn đưa con trỏ vào ô, trình đọc màn hình đọc được tên ô)
+ const generatedId = React.useId();
+ const inputId = id ?? generatedId;
  return (
  <div className="w-full flex flex-col gap-1.5">
  {label && (
- <label className="text-xs font-bold uppercase tracking-wider text-muted">
+ <label htmlFor={inputId} className="text-xs font-bold uppercase tracking-wider text-muted">
  {label} {props.required && <span className="text-red-500">*</span>}
  </label>
  )}
@@ -28,6 +31,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
  )}
  <input
  ref={ref}
+ id={inputId}
  className={cn(
 "w-full rounded-xl border-2 bg-surface-2 px-4 py-3 text-sm font-semibold text-foreground outline-none transition-all focus:bg-surface-1 focus:ring-4 placeholder:text-muted disabled:opacity-50 disabled:cursor-not-allowed",
  error

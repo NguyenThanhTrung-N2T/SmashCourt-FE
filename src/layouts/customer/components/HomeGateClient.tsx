@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import GuestLanding from "@/src/features/public-info/components/GuestLanding";
-import { AuthApiError, authRefresh } from "@/src/api/auth.api";
+import { authRefresh } from "@/src/api/auth.api";
+import { isSessionEndedError } from "@/src/api/core/apiError";
 import {
   clearAuthSession,
   getAccessToken,
@@ -110,11 +111,12 @@ export default function HomeGateClient() {
       } catch (err) {
         if (!active) return;
 
-        if (err instanceof AuthApiError && err.status !== 401) {
+        // Chỉ BE báo phiên đã hết (401) mới xóa phiên; lỗi mạng / 429 / 5xx giữ phiên để lần tải sau vào thẳng trang của vai trò
+        if (isSessionEndedError(err)) {
+          clearAuthSession();
+        } else {
           console.error("bootstrap-refresh", err);
         }
-
-        clearAuthSession();
         setSession({
           accessToken: null,
           authUser: null,
