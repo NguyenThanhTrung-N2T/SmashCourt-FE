@@ -10,16 +10,20 @@ export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextArea
 }
 
 const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-    ({ className, label, error, ...props }, ref) => {
+    ({ className, label, error, id, ...props }, ref) => {
+        // Gắn nhãn với ô nhập (bấm nhãn đưa con trỏ vào ô, trình đọc màn hình đọc được tên ô)
+        const generatedId = React.useId();
+        const textareaId = id ?? generatedId;
         return (
             <div className="w-full flex flex-col gap-1.5">
                 {label && (
-                    <label className="text-xs font-bold uppercase tracking-wider text-muted">
+                    <label htmlFor={textareaId} className="text-xs font-bold uppercase tracking-wider text-muted">
                         {label} {props.required && <span className="text-red-500">*</span>}
                     </label>
                 )}
                 <textarea
                     ref={ref}
+                    id={textareaId}
                     className={cn(
                         "w-full rounded-xl border-2 bg-surface-2 px-4 py-3 text-sm font-semibold text-foreground outline-none transition-all resize-y min-h-[100px] focus:bg-surface-1 focus:ring-4 placeholder:text-muted disabled:opacity-50 disabled:cursor-not-allowed",
                         error

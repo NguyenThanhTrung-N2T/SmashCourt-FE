@@ -44,3 +44,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright E2E (F17): phiên đăng nhập + mật khẩu lượt chạy, kết quả và báo cáo HTML (P6-73) chỉ ở máy chạy
+/e2e/.auth/
+/e2e/results/

@@ -7,16 +7,14 @@
  * NOTE: We cannot use authProtectedFetch here because it JSON-stringifies
  * the body and hard-codes Content-Type: application/json.
  * FormData uploads need the browser to set the multipart boundary itself.
- * We replicate the token-refresh logic manually.
+ * Đổi refresh token dùng chung refreshAccessToken (một lời gọi cho mọi nơi đang chờ, chỉ xóa phiên khi BE báo hết phiên).
  */
 
 import {
   getAccessToken,
   getAuthUser,
-  setAccessToken,
-  clearAuthSession,
 } from "@/src/features/auth/session/sessionStore";
-import { toUrl } from "./core/apiClient";
+import { refreshAccessToken, toUrl } from "./core/apiClient";
 import { AuthApiError, buildExpiredSessionError } from "./core/apiError";
 import {
   parsePayload,
@@ -29,31 +27,6 @@ import type { ApiErrorPayload, AuthApiSuccess } from "@/src/shared/types/api.typ
 import type { UploadResultDto } from "@/src/shared/types/upload.types";
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
-
-let _refreshPromise: Promise<string> | null = null;
-
-async function _refreshToken(): Promise<string> {
-  if (!_refreshPromise) {
-    _refreshPromise = fetch(toUrl("/api/auth/refresh"), {
-      method: "POST",
-      headers: { "ngrok-skip-browser-warning": "true" },
-      credentials: "include",
-    })
-      .then(async (res) => {
-        const payload = await parsePayload<{ accessToken: string }>(res);
-        if (!res.ok || !payload?.accessToken) {
-          clearAuthSession();
-          throw buildExpiredSessionError();
-        }
-        setAccessToken(payload.accessToken);
-        return payload.accessToken;
-      })
-      .finally(() => {
-        _refreshPromise = null;
-      });
-  }
-  return _refreshPromise;
-}
 
 async function _fetchWithToken<T>(
   path: string,
@@ -100,11 +73,7 @@ async function _authedUploadFetch<T>(
 
   if (!token) {
     if (!getAuthUser()) throw buildExpiredSessionError();
-    try {
-      token = await _refreshToken();
-    } catch {
-      throw buildExpiredSessionError();
-    }
+    token = await refreshAccessToken();
   }
 
   try {
@@ -112,15 +81,8 @@ async function _authedUploadFetch<T>(
   } catch (err) {
     if (!(err instanceof AuthApiError) || err.status !== 401) throw err;
 
-    try {
-      const refreshed = await _refreshToken();
-      return await _fetchWithToken<T>(path, method, refreshed, body, query);
-    } catch (refreshErr) {
-      clearAuthSession();
-      throw refreshErr instanceof AuthApiError
-        ? refreshErr
-        : buildExpiredSessionError();
-    }
+    const refreshed = await refreshAccessToken();
+    return await _fetchWithToken<T>(path, method, refreshed, body, query);
   }
 }
 

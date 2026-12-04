@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X, Warning, CheckCircle } from '@phosphor-icons/react';
 import { Portal } from './Portal';
 
@@ -34,6 +34,7 @@ export function ConfirmationDialog({
     isLoading = false,
 }: ConfirmationDialogProps) {
     const [reason, setReason] = useState('');
+    const titleId = useId();
 
     if (!isOpen) return null;
 
@@ -80,14 +81,19 @@ export function ConfirmationDialog({
     return (
         <Portal>
             <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/50 animate-fade-in">
-                <div className="bg-surface-1 rounded-3xl shadow-2xl border border-border w-full max-w-md mx-4 animate-slide-up">
+                <div
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-labelledby={titleId}
+                    className="bg-surface-1 rounded-3xl shadow-2xl border border-border w-full max-w-md mx-4 animate-slide-up"
+                >
                     {/* Header */}
                     <div className="flex items-center justify-between p-6 border-b border-border">
                         <div className="flex items-center gap-3">
                             <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${styles.iconBg}`}>
                                 <IconComponent className={`h-5 w-5 ${styles.icon}`} />
                             </div>
-                            <h2 className="text-lg font-extrabold text-foreground">{title}</h2>
+                            <h2 id={titleId} className="text-lg font-extrabold text-foreground">{title}</h2>
                         </div>
                         <button
                             type="button"
@@ -106,10 +112,11 @@ export function ConfirmationDialog({
 
                         {showReasonInput && (
                             <div>
-                                <label className="block text-xs font-bold text-foreground uppercase tracking-wide mb-2">
+                                <label htmlFor={`${titleId}-reason`} className="block text-xs font-bold text-foreground uppercase tracking-wide mb-2">
                                     {reasonLabel}
                                 </label>
                                 <textarea
+                                    id={`${titleId}-reason`}
                                     value={reason}
                                     onChange={(e) => setReason(e.target.value)}
                                     placeholder={reasonPlaceholder}

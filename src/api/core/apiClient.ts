@@ -14,7 +14,7 @@ import {
 import type { AuthApiSuccess } from "@/src/shared/types/api.types";
 import type { ApiErrorPayload } from "@/src/shared/types/api.types";
 
-import { AuthApiError, buildExpiredSessionError } from "./apiError";
+import { AuthApiError, buildExpiredSessionError, isSessionEndedError } from "./apiError";
 import {
   parsePayload,
   normalizeSuccessPayload,
@@ -98,7 +98,7 @@ export async function authFetch<T>(
  * POST /api/auth/refresh — đổi refresh token (cookie HTTP-only) lấy access token mới.
  * Một lời gọi dùng chung cho mọi nơi đang chờ (F22): BE xoay refresh token mỗi lần đổi, hai lời gọi song song
  * cùng một cookie thì lời gọi sau nhận 401 TOKEN_INVALID và người dùng bị đăng xuất khi tải lại trang.
- * Lỗi ⇒ xóa phiên rồi ném lại lỗi.
+ * Lỗi ⇒ ném lại lỗi; chỉ xóa phiên khi BE báo phiên đã hết (`isSessionEndedError`), lỗi mạng / 429 / 5xx thì giữ phiên.
  */
 export async function refreshAccessToken(): Promise<string> {
   if (!refreshPromise) {
@@ -108,13 +108,15 @@ export async function refreshAccessToken(): Promise<string> {
       .then((response) => {
         const accessToken = response.data?.accessToken;
         if (!accessToken) {
-          throw new Error("No access token in refresh response");
+          throw buildExpiredSessionError();
         }
         setAccessToken(accessToken);
         return accessToken;
       })
       .catch((err) => {
-        clearAuthSession();
+        if (isSessionEndedError(err)) {
+          clearAuthSession();
+        }
         throw err;
       })
       .finally(() => {
@@ -155,14 +157,8 @@ export async function authProtectedFetch<T>(
       throw buildExpiredSessionError();
     }
 
-    try {
-      currentAccessToken = await refreshAccessToken();
-    } catch (err) {
-      if (err instanceof AuthApiError) {
-        throw err;
-      }
-      throw buildExpiredSessionError();
-    }
+    // Hết phiên thì refreshAccessToken đã xóa phiên; lỗi mạng được ném nguyên vẹn, không giả làm "hết phiên"
+    currentAccessToken = await refreshAccessToken();
   }
 
   try {
@@ -172,16 +168,7 @@ export async function authProtectedFetch<T>(
       throw err;
     }
 
-    try {
-      const refreshedAccessToken = await refreshAccessToken();
-      return await request(refreshedAccessToken);
-    } catch (refreshErr) {
-      clearAuthSession();
-      if (refreshErr instanceof AuthApiError) {
-        throw refreshErr;
-      }
-
-      throw buildExpiredSessionError();
-    }
+    const refreshedAccessToken = await refreshAccessToken();
+    return await request(refreshedAccessToken);
   }
 }
