@@ -132,10 +132,17 @@ export async function rebookAndCancel(api: BeApi, slot: Slot): Promise<OnlineBoo
 /**
  * Số request override tới TADSS cho `decisionId` từ mốc `since`, đếm trong log request của container TADSS trên máy deploy
  * (Serilog ghi một dòng hoàn tất cho mỗi request, có đường dẫn `/decisions/{id}/override`; E2E-12 bước 4).
+ * Đọc phần cuối log kèm dấu thời gian (`-t --tail`) rồi tự lọc theo `since`: 05/12 trên máy deploy `docker logs --since` (và `--tail`
+ * dài hơn ~5.000 dòng) trả rỗng không báo lỗi khi phải đọc lùi qua đoạn log cũ, làm kịch bản đếm được 0. Log rỗng ⇒ báo lỗi đọc,
+ * không trả 0 (TADSS ghi health check mỗi 5 giây nên log không bao giờ rỗng).
  */
 export function tadssOverrideRequests(decisionId: string, since: Date): number {
   const container = process.env.E2E_TADSS_CONTAINER ?? "tadss-runtime";
-  const result = spawnSync("docker", ["logs", "--since", since.toISOString(), container], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync("docker", ["logs", "-t", "--tail", "4000", container], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`E2E: không đọc được log của ${container}: ${(result.stderr ?? "").slice(0, 200)}`);
-  return `${result.stdout}\n${result.stderr}`.split(/\r?\n/).filter((line) => line.includes(`${decisionId}/override`)).length;
+  const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/).filter((line) => line.trim() !== "");
+  if (lines.length === 0) throw new Error(`E2E: log của ${container} đọc ra rỗng (docker logs không đọc được), không đếm được request override`);
+  const oldest = Date.parse(lines[0].slice(0, lines[0].indexOf(" ")));
+  if (!(oldest <= since.getTime())) throw new Error(`E2E: phần log đọc được của ${container} không phủ tới mốc ${since.toISOString()}`);
+  return lines.filter((line) => Date.parse(line.slice(0, line.indexOf(" "))) >= since.getTime() && line.includes(`${decisionId}/override`)).length;
 }

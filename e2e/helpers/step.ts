@@ -11,11 +11,30 @@ export interface StepOptions {
   screenshot?: boolean;
 }
 
+/**
+ * Chờ trang vẽ xong trước khi chụp "Sau bước": khung xương / màn xác thực đang tải biến mất và các hiệu ứng có hạn
+ * (hiện dần, trượt vào của toast / ngăn chi tiết) chạy xong; hiệu ứng lặp vô hạn (biểu tượng chờ) bỏ qua. Quá hạn thì vẫn chụp,
+ * vì ảnh chỉ để người đọc báo cáo xem, không phải điều kiện của kịch bản
+ */
+async function settle(page: Page): Promise<void> {
+  // Khung xương (`div`) và dòng "Đang xác thực..." của RoleGuard (`p`); biểu tượng chờ (`svg`, VD đồng hồ cát chờ duyệt) lặp mãi nên bỏ qua.
+  // 10 giây: lượt đăng nhập đầu của khách, danh sách chi nhánh tải quá 5 giây (05/12)
+  await page.locator("div.animate-pulse, p.animate-pulse").first().waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+  await page
+    .waitForFunction(
+      () => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+      undefined,
+      { timeout: 2_000 },
+    )
+    .catch(() => undefined);
+}
+
 // JPEG nén, chỉ khung nhìn: đủ đọc, nhẹ để nhúng thẳng vào báo cáo HTML
 // Tên ảnh = "<Sau bước | Lúc hỏng> — <tên bước>[ · nhãn trang]": reporter dựa vào tên để biết ảnh thuộc bước nào
 async function capture(pages: Page[], labels: string[] | undefined, prefix: string, title: string): Promise<void> {
   for (const [index, page] of pages.entries()) {
     if (page.isClosed()) continue;
+    if (prefix === "Sau bước") await settle(page);
     const body = await page.screenshot({ type: "jpeg", quality: 60 }).catch(() => null);
     if (!body) continue;
     const label = labels?.[index] ?? (pages.length > 1 ? `trang ${index + 1}` : "");

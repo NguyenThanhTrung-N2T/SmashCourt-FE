@@ -294,11 +294,11 @@ test("E2E-08 — Phạm vi chi nhánh: Quản lý chỉ thấy và xử lý đơ
       await fullLoad(page, alias === "STAFF-A1" ? "/staff/bookings" : "/");
       await expect(page.locator('a[href*="booking-approvals"]')).toHaveCount(0);
       await fullLoad(page, QUEUE_URL.manager, { expectLeave: true });
-      await page.waitForURL((url) => url.pathname !== QUEUE_URL.manager, { timeout: 30_000 });
+      // Tải đầy đủ trang của vai trò khác: RoleGuard thấy sai vai trò thì đưa về "/", trang chủ chuyển tiếp về trang của vai trò
+      // (nhân viên ⇒ /staff, khách ⇒ /bookings/new); phiên giữ nguyên, không bị đăng xuất (P6-75, F24)
+      const home = alias === "STAFF-A1" ? "/staff" : "/bookings/new";
+      await page.waitForURL((url) => url.pathname === home, { timeout: 30_000 });
       const landed = new URL(page.url()).pathname;
-      // Tải đầy đủ trang của vai trò khác: RoleGuard refresh xong thấy sai vai trò thì xóa phiên và đưa về /auth/login
-      // (khi access token đã có trong bộ nhớ thì đưa về "/"); cả hai đều không cho xem hàng chờ
-      expect(["/", "/auth/login"]).toContain(landed);
       test.info().annotations.push({ type: `RoleGuard (${alias})`, description: `mở ${QUEUE_URL.manager} ⇒ bị đưa về ${landed}` });
       await expect(page.getByRole("heading", { name: /Duyệt cọc đặt sân/ })).toHaveCount(0);
       const response = await apiFor(page.context()).raw("GET", PENDING_APPROVAL);
