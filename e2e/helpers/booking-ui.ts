@@ -40,7 +40,8 @@ async function advanceTo(page: Page, nextHeading: string): Promise<void> {
   await expect(heading).toBeVisible();
 }
 
-function courtTrack(page: Page, courtName: string): Locator {
+/** Thanh thời gian (32 khối 30 phút, 06:00–22:00) của một sân trên lưới giờ */
+export function courtTrack(page: Page, courtName: string): Locator {
   return page
     .locator("div.flex.items-center.gap-4")
     .filter({ has: page.getByText(courtName, { exact: true }) })
@@ -85,8 +86,8 @@ export async function selectSlot(page: Page, courtNames: string[], start: string
   }
 }
 
-/** Khách đi đủ bốn bước đặt sân trên giao diện tới màn "Xác nhận thông tin" (chưa gửi) */
-export async function fillBookingWizard(page: Page, slot: UiSlot): Promise<void> {
+/** Khách đi bước 1–3 của trình đặt sân tới lưới giờ của ngày `slot.date` (chưa chọn giờ) */
+export async function openTimeGrid(page: Page, slot: UiSlot): Promise<void> {
   // Kịch bản nhiều vai trò mở nhiều trang: trang ở nền bị trình duyệt hãm vẽ lại nên thao tác kéo dễ bị bỏ
   await page.bringToFront();
   await goTo(page, "/bookings/new");
@@ -95,11 +96,25 @@ export async function fillBookingWizard(page: Page, slot: UiSlot): Promise<void>
   await advanceTo(page, "Chọn loại sân");
   await page.getByRole("button", { name: new RegExp(slot.courtTypeName) }).first().click();
   await advanceTo(page, "Chọn sân và thời gian");
-  // Đổi ngày thì FE tải lại lưới giờ từng sân; kéo khi lưới đang tải thì lựa chọn bị bỏ (mạng chậm, lượt 03/12)
-  const gridLoaded = page.waitForResponse((r) => r.url().includes("/time-grid?") && r.url().includes(`date=${slot.date}`));
-  await page.locator('input[type="date"]').fill(slot.date);
-  await gridLoaded;
+  // Đổi ngày thì FE tải lại lưới giờ từng sân; kéo khi lưới đang tải thì lựa chọn bị bỏ (mạng chậm, lượt 03/12).
+  // Ngày đang chọn sẵn đúng ngày cần (đơn hôm nay) thì không có lần tải lại nào để chờ
+  const dateInput = page.locator('input[type="date"]');
+  if ((await dateInput.inputValue()) !== slot.date) {
+    const gridLoaded = page.waitForResponse((r) => r.url().includes("/time-grid?") && r.url().includes(`date=${slot.date}`));
+    await dateInput.fill(slot.date);
+    await gridLoaded;
+  }
   await page.waitForLoadState("networkidle").catch(() => undefined);
+}
+
+/** Khách đi đủ bốn bước đặt sân trên giao diện tới màn "Xác nhận thông tin" (chưa gửi) */
+export async function fillBookingWizard(page: Page, slot: UiSlot): Promise<void> {
+  await openTimeGrid(page, slot);
+  await selectOnGrid(page, slot);
+}
+
+/** Trên lưới giờ đang mở: chọn khung giờ của `slot` rồi sang màn "Xác nhận thông tin" */
+export async function selectOnGrid(page: Page, slot: UiSlot): Promise<void> {
   // Giá xem trước tính bất đồng bộ: chờ tới khi thanh "Tạm tính" có số tiền khác 0 rồi mới sang bước xác nhận.
   // Thanh chưa hiện (lựa chọn chưa được nhận) thì kéo lại
   const summary = page.locator("div.rounded-2xl", { has: page.getByRole("heading", { name: "Tạm tính" }) }).last();

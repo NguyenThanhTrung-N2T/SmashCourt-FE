@@ -30,13 +30,9 @@ export function useCancelPolicies(): UseCancelPoliciesResult {
         setPolicies(data);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Không thể tải chính sách hủy");
-        // Set default policies as fallback
-        setPolicies([
-          { id: "default-1", hoursBefore: 24, refundPercent: 100, description: null, createdAt: "", updatedAt: "" },
-          { id: "default-2", hoursBefore: 12, refundPercent: 50, description: null, createdAt: "", updatedAt: "" },
-          { id: "default-3", hoursBefore: 6, refundPercent: 25, description: null, createdAt: "", updatedAt: "" },
-          { id: "default-4", hoursBefore: 0, refundPercent: 0, description: null, createdAt: "", updatedAt: "" },
-        ]);
+        // Không tự điền mốc mặc định: mốc đoán sai làm khách thấy số hoàn khác số BE sẽ hoàn (E2E-16, P6-76).
+        // Danh sách rỗng ⇒ màn hủy báo không xem trước được, số hoàn thực tế theo chính sách hiện hành của chi nhánh
+        setPolicies([]);
       } finally {
         setIsLoading(false);
       }

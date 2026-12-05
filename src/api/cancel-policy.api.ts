@@ -1,87 +1,23 @@
 import { authProtectedFetch } from "@/src/api/auth.api";
+import { authFetch } from "@/src/api/core";
 import { sortCancelPolicies } from "@/src/features/policy/utils/cancellationPolicy";
 import type {
   CancelPolicy,
   SaveCancelPolicyRequest,
 } from "@/src/features/policy/shared/types/cancel-policy.types";
 
-import type { ApiEnvelope } from "@/src/shared/types/api.types";
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-function resolveApiBaseUrl() {
-  if (!API_BASE_URL) {
-    throw new Error(
-      "Thiếu NEXT_PUBLIC_API_BASE_URL. Vui lòng cấu hình biến môi trường trước khi gọi API.",
-    );
-  }
-
-  return API_BASE_URL.replace(/\/$/, "");
-}
-
-function toUrl(path: string) {
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${resolveApiBaseUrl()}${normalizedPath}`;
-}
-
-function resolveApiMessage(payload: ApiEnvelope<unknown> | null) {
-  if (!payload) {
-    return null;
-  }
-
-  const candidates = [
-    payload.message,
-    payload.detail,
-    payload.error,
-    payload.title,
-  ];
-
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim()) {
-      return candidate.trim();
-    }
-  }
-
-  return null;
-}
-
-async function parseJsonSafe<T>(response: Response) {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
+/**
+ * GET /api/cancel-policies
+ * Lấy các mốc chính sách hủy (công khai), sắp theo số giờ giảm dần.
+ * Đi qua client chung để có header bỏ trang cảnh báo của ngrok: gọi `fetch` thẳng thì ngrok trả trang HTML
+ * không có header CORS, trình duyệt chặn và mọi màn chính sách hủy không tải được (E2E-16, P6-76).
+ */
 export async function fetchCancelPolicies() {
-  const response = await fetch(toUrl("/api/cancel-policies"), {
+  const response = await authFetch<CancelPolicy[]>("/api/cancel-policies", {
     method: "GET",
-    credentials: "include",
-    headers: {
-      Accept: "application/json",
-    },
-    cache: "no-store",
   });
 
-  const payload = await parseJsonSafe<ApiEnvelope<CancelPolicy[]> | CancelPolicy[]>(
-    response,
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      resolveApiMessage(
-        Array.isArray(payload) ? null : ((payload ?? null) as ApiEnvelope<unknown> | null),
-      ) ?? "Không thể tải chính sách hủy từ hệ thống.",
-    );
-  }
-
-  const policies = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.data)
-      ? payload.data
-      : [];
-
-  return sortCancelPolicies(policies);
+  return sortCancelPolicies(response.data ?? []);
 }
 
 export async function createCancelPolicy(dto: SaveCancelPolicyRequest) {
