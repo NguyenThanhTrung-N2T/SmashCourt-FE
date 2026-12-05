@@ -54,8 +54,10 @@ export async function envelope<T>(response: Response): Promise<Envelope<T>> {
   return (await response.json().catch(() => ({}))) as Envelope<T>;
 }
 
+/** Response của lệnh POST đầu tiên tới `pathPart` mà không phải 401: trang mở lâu (chờ cửa sổ check-in) thì access token hết hạn,
+ *  FE nhận 401 rồi tự đổi token (`/api/auth/refresh`) và gửi lại lệnh — kết quả thật là response của lần gửi lại */
 export function waitForPost(page: Page, pathPart: string): Promise<Response> {
-  return page.waitForResponse((r) => r.url().includes(pathPart) && r.request().method() === "POST");
+  return page.waitForResponse((r) => r.url().includes(pathPart) && r.request().method() === "POST" && r.status() !== 401);
 }
 
 /** Chi tiết đơn (`BookingDto`) — chỉ các trường kịch bản đối chiếu */

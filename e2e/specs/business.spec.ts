@@ -89,9 +89,10 @@ function todayStart(lead: number, latestStart = "21:30"): string | null {
   return toMinutes(start) < OPEN_MINUTES ? toHhmm(OPEN_MINUTES) : start;
 }
 
-/** Số tiền đầu tiên sau nhãn `label` trong khối chữ (dạng "1.234.000 đ", có thể có dấu trừ; bỏ qua phần ngoặc ngay sau nhãn như "(50%)") */
+/** Số tiền đầu tiên sau nhãn `label` trong khối chữ (dạng "1.234.000 đ", có thể có dấu trừ; bỏ qua phần ngoặc ngay sau nhãn như "(50%)").
+ *  Không phân biệt hoa thường: `innerText` trả chữ đã qua CSS `uppercase` (nhãn "Tổng thanh toán" của đặt tại quầy đọc ra "TỔNG THANH TOÁN") */
 function findAmount(text: string, label: string): number | null {
-  const match = new RegExp(`${label}(?:\\s*\\([^)]*\\))?[^\\d-]*-?\\s*([\\d.]+)\\s*[đ₫]`).exec(text);
+  const match = new RegExp(`${label}(?:\\s*\\([^)]*\\))?[^\\d-]*-?\\s*([\\d.]+)\\s*[đ₫]`, "i").exec(text);
   return match ? Number(match[1].replace(/\./g, "")) : null;
 }
 
