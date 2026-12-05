@@ -29,6 +29,7 @@ import {
   canConfirmRefund,
   canCompletePayment
 } from '@/src/features/booking/shared/utils/bookingRules';
+import { useNow } from '../../hooks/useNow';
 
 interface BookingTableViewProps {
   bookings: PaginatedData<BookingDto>;
@@ -53,6 +54,9 @@ export function BookingTableView({
   onCompletePayment,
   onPageChange,
 }: BookingTableViewProps) {
+  // Nút check-in ở cột thao tác tự hiện / ẩn theo cửa sổ check-in khi bảng đang mở sẵn (P6-77)
+  const now = useNow();
+
   if (loading) {
     return <TableSkeleton rows={10} columns={8} />;
   }
@@ -166,7 +170,7 @@ export function BookingTableView({
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-center gap-2">
-                        {canCheckIn(booking) && (
+                        {canCheckIn(booking, now) && (
                           <div title="Xác nhận đến">
                             <Button
                               size="sm"

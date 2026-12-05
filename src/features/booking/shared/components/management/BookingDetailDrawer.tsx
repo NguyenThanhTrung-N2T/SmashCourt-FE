@@ -26,6 +26,7 @@ import {
 import { formatDate, formatDateTime } from '@/src/shared/utils/date';
 import { getStaffDeadlineLines, shouldShowApprovalDeadline } from '../../utils/bookingDeadline';
 import { canAddService } from '@/src/features/booking/shared/utils/bookingRules';
+import { useNow } from '../../hooks/useNow';
 import { BookingAddServiceModal } from './BookingAddServiceModal';
 
 interface BookingDetailDrawerProps {
@@ -56,6 +57,8 @@ export function BookingDetailDrawer({
   // Prevent SSR hydration mismatch issues in Next.js
   const [mounted, setMounted] = useState(false);
   const [addServiceModalOpen, setAddServiceModalOpen] = useState(false);
+  // Ngăn mở sẵn trước giờ check-in: tính lại cửa sổ check-in theo chu kỳ để nút "Xác nhận đến" tự hiện / ẩn (P6-77)
+  const now = useNow();
   useEffect(() => {
     const timer = setTimeout(() => {
       setMounted(true);
@@ -70,7 +73,7 @@ export function BookingDetailDrawer({
 
   const bookingId = booking.id || booking.bookingCode || '';
 
-  const checkInAllowed = canCheckIn(booking);
+  const checkInAllowed = canCheckIn(booking, now);
   const checkoutAllowed = canCheckout(booking);
   const cancelAllowed = canCancel(booking);
   const confirmRefundAllowed = canConfirmRefund(booking);

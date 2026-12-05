@@ -60,8 +60,12 @@ function parseBookingDate(dateString: string): Date | null {
 /**
  * Condition: Allows check-in within the window [startTime - 15m, startTime + 15m].
  * Also checks if the status is CONFIRMED or PAID_ONLINE.
+ * `now` do màn truyền vào từ `useNow` để nút check-in tự hiện / ẩn khi cửa sổ mở / đóng mà màn đang mở sẵn (P6-77).
  */
-export function canCheckIn(booking: BookingDto): boolean {
+export function canCheckIn(
+  booking: Pick<BookingDto, "status" | "bookingDate" | "courts">,
+  now: Date = new Date(),
+): boolean {
   const status = getStatusValue(booking.status);
   const isCorrectStatus = status === BookingStatus.CONFIRMED || status === BookingStatus.PAID_ONLINE;
   if (!isCorrectStatus) return false;
@@ -76,7 +80,6 @@ export function canCheckIn(booking: BookingDto): boolean {
 
   if (!startDateTime) return false;
 
-  const now = new Date();
   const allowedStart = new Date(startDateTime.getTime() - 15 * 60 * 1000); // 15 minutes before startTime
   const allowedEnd = new Date(startDateTime.getTime() + 15 * 60 * 1000);   // 15 minutes after startTime
   return now >= allowedStart && now <= allowedEnd;

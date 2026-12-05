@@ -75,6 +75,10 @@ export async function getBooking(idOrCode: string): Promise<BookingRow> {
 
 export interface InvoiceRow extends QueryResultRow {
   id: string;
+  court_fee: string;
+  service_fee: string;
+  loyalty_discount_amount: string;
+  promotion_discount_amount: string;
   final_total: string;
   payment_status: string;
   deposit_rate: string | null;
@@ -86,7 +90,7 @@ export interface InvoiceRow extends QueryResultRow {
 
 export async function getInvoice(bookingId: string): Promise<InvoiceRow> {
   const rows = await query<InvoiceRow>(
-    `select id, final_total, payment_status, deposit_rate, deposit_amount, deposit_source, expires_at, hold_deadline
+    `select id, court_fee, service_fee, loyalty_discount_amount, promotion_discount_amount, final_total, payment_status, deposit_rate, deposit_amount, deposit_source, expires_at, hold_deadline
        from invoices where booking_id = $1`,
     [bookingId],
   );

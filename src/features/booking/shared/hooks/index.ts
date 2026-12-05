@@ -8,3 +8,4 @@ export { useBookingManagement } from './useBookingManagement';
 export { useBookingSchedule } from './useBookingSchedule';
 export { useBookingCalendar } from './useBookingCalendar';
 export { useSecondsRemaining } from './useSecondsRemaining';
+export { useNow } from './useNow';
