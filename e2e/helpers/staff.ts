@@ -41,6 +41,8 @@ async function drawerAction(page: Page, bookingId: string, button: string, title
 }
 
 export async function checkIn(page: Page, bookingId: string): Promise<void> {
+  // Ngăn mở sẵn trước giờ: FE tính lại cửa sổ check-in mỗi 30 giây (`useNow`, P6-77) ⇒ nút hiện chậm nhất 30 giây sau mốc mở
+  await expect(bookingDrawer(page).getByRole("button", { name: "Xác nhận đến" })).toBeVisible({ timeout: 45_000 });
   await drawerAction(page, bookingId, "Xác nhận đến", "Xác nhận khách đến - Check in", "check-in");
   await expect(bookingDrawer(page).getByRole("button", { name: "Rời sân" })).toBeVisible({ timeout: 15_000 });
 }
@@ -169,6 +171,9 @@ export async function fillWalkIn(page: Page, slot: Slot, options: WalkInOptions)
     await aside.getByRole("button", { name: new RegExp(options.promotionCode) }).click({ timeout: 15_000 });
     await expect(aside.getByText(/Tiết kiệm [\d.]+\s*đ/)).toBeVisible();
   }
+  // Chọn mã xong FE tính lại tổng: chờ hết "Đang tính..." và dòng "Tổng thanh toán" có số rồi mới chụp chữ
+  await expect(aside.getByText("Đang tính...")).toHaveCount(0, { timeout: 15_000 });
+  await expect(aside).toContainText(/Tổng thanh toán[^\d]*[\d.]+\s*đ/, { timeout: 15_000 });
   return {
     summary: await aside.innerText(),
     submit: async () => {
