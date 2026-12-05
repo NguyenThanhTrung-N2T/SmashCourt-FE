@@ -1,7 +1,7 @@
 // Dọn sau lượt E2E (plan F17 Mục 2): hủy / từ chối đơn còn mở của khách và chi nhánh thử bằng API (đi đúng nghiệp vụ của BE:
-// nhả slot, ghi lý do), rồi khóa mọi tài khoản `e2e-*`, chuyển chi nhánh thử và khuyến mãi thử về INACTIVE để khách thật không thấy.
+// nhả slot, ghi lý do; đơn đã chơi xong chờ thu tiền thì hoàn tất thanh toán như nhân viên ở quầy, vì BE không cho hủy), rồi khóa mọi tài khoản `e2e-*`, chuyển chi nhánh thử và khuyến mãi thử về INACTIVE để khách thật không thấy.
 // Hủy bằng quyền chủ (`STAFF_CANCELLED`) nên không cộng vào lịch sử của khách. Chạy lại nhiều lần không lỗi.
-import { apiLogin, BeApiError, cancelAsStaff, rejectApproval } from "../helpers/api";
+import { apiLogin, BeApiError, cancelAsStaff, completePayment, rejectApproval } from "../helpers/api";
 import { query } from "../helpers/db";
 import { hasRun, loadRun } from "./env";
 
@@ -10,12 +10,14 @@ const OPEN_STATUSES = ["PENDING", "PENDING_APPROVAL", "CONFIRMED", "PAID_ONLINE"
 export interface CleanupSummary {
   cancelled: number;
   rejected: number;
+  /** Đơn `PENDING_PAYMENT` (đã chơi xong, còn tiền phải thu) được hoàn tất thanh toán */
+  completed: number;
   /** Đơn không hủy được (ví dụ đang chơi `IN_PROGRESS`): mã + lý do, để người chạy xử lý tay */
   skipped: string[];
 }
 
 export async function cleanup(): Promise<CleanupSummary> {
-  const summary: CleanupSummary = { cancelled: 0, rejected: 0, skipped: [] };
+  const summary: CleanupSummary = { cancelled: 0, rejected: 0, completed: 0, skipped: [] };
   if (!hasRun()) return summary;
   const run = loadRun();
 
@@ -35,6 +37,9 @@ export async function cleanup(): Promise<CleanupSummary> {
         if (booking.status === "PENDING_APPROVAL") {
           await rejectApproval(owner, booking.id);
           summary.rejected++;
+        } else if (booking.status === "PENDING_PAYMENT") {
+          await completePayment(owner, booking.id);
+          summary.completed++;
         } else if (booking.status === "IN_PROGRESS") {
           summary.skipped.push(`${booking.booking_code}: đang chơi, cần check-out tay`);
         } else {

@@ -11,7 +11,7 @@ teardown("Dọn dẹp: hủy đơn còn mở, khóa tài khoản và chi nhánh 
     const summary = await cleanup();
     teardown.info().annotations.push({
       type: "dọn",
-      description: `hủy ${summary.cancelled}, từ chối ${summary.rejected}${summary.skipped.length ? `; chưa xử lý: ${summary.skipped.join("; ")}` : ""}`,
+      description: `hủy ${summary.cancelled}, từ chối ${summary.rejected}, hoàn tất thanh toán ${summary.completed}${summary.skipped.length ? `; chưa xử lý: ${summary.skipped.join("; ")}` : ""}`,
     });
   } finally {
     await closeDb();
