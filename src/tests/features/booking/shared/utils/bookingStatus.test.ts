@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   formatDepositPercent,
+  getDepositExplanation,
   getCancelSourceText,
   getCashRefundNotice,
   getRefundDisplay,
@@ -314,5 +315,26 @@ describe("getPaidAmountForRefund", () => {
     for (const status of ["PENDING", "PENDING_APPROVAL", "CONFIRMED"] as const) {
       assert.equal(getPaidAmountForRefund({ status, depositAmount: 56666, finalTotal: 113332 }), 0, status);
     }
+  });
+});
+
+// Câu giải thích mức cọc bị nâng do BE soạn: hiện nguyên văn khi có chữ, không có thì không hiện gì.
+describe("getDepositExplanation", () => {
+  const sentence =
+    "Cọc 80 % (mức thường 50 %) vì bạn có 1 lần không đến hoặc hủy sát giờ, gần nhất ngày 03/11/2026. Đến chơi đầy đủ thêm 4 lần nữa thì cọc về mức thường.";
+
+  it("có câu ⇒ trả nguyên văn", () => {
+    assert.equal(getDepositExplanation(sentence), sentence);
+  });
+
+  it("câu có khoảng trắng hai đầu ⇒ cắt khoảng trắng, giữ nội dung", () => {
+    assert.equal(getDepositExplanation(`  ${sentence}\n`), sentence);
+  });
+
+  it("null, undefined, rỗng hoặc toàn khoảng trắng ⇒ null (không hiện gì)", () => {
+    assert.equal(getDepositExplanation(null), null);
+    assert.equal(getDepositExplanation(undefined), null);
+    assert.equal(getDepositExplanation(""), null);
+    assert.equal(getDepositExplanation("   \n\t "), null);
   });
 });

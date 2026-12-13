@@ -35,6 +35,7 @@ import {
 } from "@/src/features/booking/customer/utils/bookingStatus";
 import { chooseRetryAction, resolveRetryPaymentError } from "@/src/features/booking/customer/utils/retryPayment";
 import { formatDepositPercent } from "@/src/features/booking/shared/utils/bookingStatus";
+import { DepositExplanationNote } from "@/src/features/booking/shared/components/DepositExplanationNote";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type { BookingDto, OnlineBookingResponse } from "@/src/features/booking/shared/types/booking.types";
 
@@ -234,6 +235,7 @@ export function BookingResultPage() {
   const depositAmount = booking?.depositAmount ?? initialResponse?.depositAmount ?? null;
   const depositRate = booking?.depositRate ?? initialResponse?.depositRate ?? null;
   const remainingAmount = booking?.remainingAmount ?? initialResponse?.remainingAmount ?? null;
+  const depositExplanation = booking?.depositExplanation ?? initialResponse?.depositExplanation ?? null;
 
   if (isLoading && !initialResponse) {
     return (
@@ -393,6 +395,8 @@ export function BookingResultPage() {
                 </div>
               )}
             </div>
+
+            <DepositExplanationNote explanation={depositExplanation} />
           </div>
 
           {/* Timers & Status Specific Alerts */}

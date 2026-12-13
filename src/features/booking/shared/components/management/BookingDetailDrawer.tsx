@@ -28,6 +28,7 @@ import { getStaffDeadlineLines, shouldShowApprovalDeadline } from '../../utils/b
 import { canAddService } from '@/src/features/booking/shared/utils/bookingRules';
 import { useNow } from '../../hooks/useNow';
 import { BookingAddServiceModal } from './BookingAddServiceModal';
+import { DepositExplanationNote } from '../DepositExplanationNote';
 
 interface BookingDetailDrawerProps {
   isOpen: boolean;
@@ -341,6 +342,7 @@ export function BookingDetailDrawer({
                           </span>
                         </div>
                       )}
+                      <DepositExplanationNote explanation={booking.depositExplanation} className="text-xs" />
                     </div>
                   );
                 })()}

@@ -272,6 +272,14 @@ export function formatDepositPercent(depositRate?: number | null): string {
   return `${Number(percent.toFixed(2))}%`;
 }
 
+/**
+ * Câu giải thích mức cọc bị nâng do BE soạn (BookingDto.depositExplanation): chỉ hiện khi có chữ; null, rỗng hoặc toàn khoảng trắng ⇒ null.
+ */
+export function getDepositExplanation(explanation?: string | null): string | null {
+  const text = explanation?.trim();
+  return text ? text : null;
+}
+
 export interface StaffDepositSummary {
   isPaid: boolean;
   depositLabel: string;

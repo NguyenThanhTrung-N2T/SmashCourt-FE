@@ -2,13 +2,16 @@
 // - Chi nhánh thử riêng CN-A, CN-B (BE chỉ cho một Quản lý / chi nhánh): 5 sân "Tiêu chuẩn" + 2 sân VIP, giờ mở 06:00–22:00
 //   (khung giờ có giá của hệ thống chỉ từ 06:00 tới 22:00), hai dịch vụ bán tại quầy.
 // - Nhân viên, Quản lý, chủ dùng lại (email cố định), đặt lại mật khẩu mỗi lượt; khách tạo MỚI mỗi lượt (lịch sử khách là đầu vào TADSS).
-// - Lịch sử dựng sẵn: CUS-REVIEW 2 lần không đến, CUS-NOSHOW 1 lần, CUS-EXPIRY 5 lần hết hạn thanh toán (đều đã kết thúc, tạo trước lượt).
+// - Lịch sử dựng sẵn (`history.ts`): CUS-REVIEW 2 lần không đến, CUS-NOSHOW 1 lần, CUS-EXPIRY 5 lần hết hạn thanh toán, các chân dung
+//   CUS-P1…P9 và khách riêng của nhóm R (đều đã kết thúc, tạo trước lượt). CUS-STD, CUS-RACE, CUS-SLV, CUS-REFUND có lịch sử sạch.
 // Không gọi BE: dữ liệu chỉ là dòng trong bảng, BE không giữ cache nên thấy ngay. Mật khẩu ngẫu nhiên chỉ ghi vào e2e/.auth/secret.json.
 import { randomBytes, randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { transaction } from "../helpers/db";
+import { roundVnd } from "../helpers/slots";
 import { CUSTOMER_ALIASES, saveRun, type Alias, type CustomerAlias, type RunBranch, type RunState, type RunUser, type StaffAlias } from "./env";
+import { SEED_COURT_FEE, SEED_DEPOSIT_AMOUNT, SEED_HISTORY, type PastBooking } from "./history";
 
 /** Cùng hệ số với `PasswordHelper.BcryptWorkFactor` của BE */
 const BCRYPT_WORK_FACTOR = 11;
@@ -28,6 +31,25 @@ const CUSTOMER_SUFFIX: Record<CustomerAlias, string> = {
   "CUS-REVIEW": "review",
   "CUS-EXPIRY": "expiry",
   "CUS-NOSHOW": "noshow",
+  "CUS-REFUND": "refund",
+  "CUS-P1": "p1",
+  "CUS-P3": "p3",
+  "CUS-P5": "p5",
+  "CUS-P6": "p6",
+  "CUS-P7": "p7",
+  "CUS-P9": "p9",
+  "CUS-R6": "r6",
+  "CUS-R11": "r11",
+  "CUS-R12": "r12",
+};
+
+/**
+ * Thứ hạng thành viên (0 = thấp nhất, theo `min_points` tăng dần) của từng khách; khách không có trong bảng ở hạng thấp nhất.
+ * BE ánh xạ thứ hạng 1, 2, 3 sang STANDARD, SILVER, GOLD khi gửi TADSS (`TadssDecisionRequestMapper`), nên GOLD là hạng thứ ba.
+ */
+const CUSTOMER_TIER_INDEX: Partial<Record<CustomerAlias, number>> = {
+  "CUS-SLV": 1,
+  "CUS-P5": 2,
 };
 
 const BRANCH_NAMES = { A: "SmashCourt E2E A", B: "SmashCourt E2E B" } as const;
@@ -183,38 +205,95 @@ async function insertCustomer(client: PoolClient, runId: string, alias: Customer
   return { id, email, fullName };
 }
 
-interface PastBooking {
-  daysAgo: number;
-  start: string;
-  end: string;
-  status: "NO_SHOW" | "CANCELLED";
-}
-
 // Lịch sử đã kết thúc từ trước lượt: ngày chơi ở quá khứ, created_at trước ngày chơi (nằm ngoài khoảng K-SC6 của lượt),
-// mã booking lấy từ sequence của BE nên không trùng. CANCELLED = hết hạn thanh toán do hệ thống hủy (cách CustomerHistoryCalculator đếm).
+// mã booking lấy từ sequence của BE nên không trùng. Các loại đơn (đếm đúng cách CustomerHistoryCalculator, xem `history.ts`):
+// - NO_SHOW / COMPLETED: không có hóa đơn (lịch sử chỉ đọc trạng thái và giờ kết thúc ca chơi);
+// - CANCELLED = hết hạn thanh toán do hệ thống hủy;
+// - CANCELLED_AFTER_PAYMENT = khách hủy sau khi đã trả cọc (Payment SUCCESS qua VNPay): hoàn 100 % là hủy sớm, hoàn < 100 % là hủy muộn.
+//   Chèn đủ hóa đơn + Payment + Refund COMPLETED (hoàn 0 % không có Refund, BE không tạo khoản hoàn 0 đ) và cancel_refund_percent, để sổ cái
+//   khớp luật SC6-8…15 (hóa đơn REFUNDED khi có khoản hoàn, như BE sau khi nhân viên xác nhận hoàn; PARTIALLY_PAID khi hoàn 0 %, không khoản hoàn;
+//   `processed_by` = chủ hệ thống thay cho nhân viên xác nhận) nếu bộ kiểm có quét tới (đơn nằm ngoài khoảng created_at / updated_at của lượt nên thường không quét).
 // Dòng sân để is_active = false: lịch sử đếm mọi dòng sân, còn ràng buộc chống trùng giờ chỉ xét dòng đang hoạt động, nên các lượt
 // dựng sau (cùng sân, cùng giờ trong quá khứ) không đụng nhau.
-async function insertPastBooking(client: PoolClient, customerId: string, branchId: string, courtId: string, past: PastBooking): Promise<void> {
-  const cancelled = past.status === "CANCELLED";
-  const { id } = await one<{ id: string }>(
+async function insertPastBooking(
+  client: PoolClient,
+  customerId: string,
+  branchId: string,
+  courtId: string,
+  past: PastBooking,
+  processedBy: string,
+): Promise<void> {
+  const refundPercent = past.status === "CANCELLED_AFTER_PAYMENT" ? past.refundPercent : null;
+  if (refundPercent !== null && !(refundPercent >= 0 && refundPercent <= 100)) throw new Error(`E2E seed: tỷ lệ hoàn ${refundPercent} ngoài 0…100`);
+  // Mốc hủy theo chính sách hoàn tiền: > 24 giờ (100 %), 2–24 giờ, dưới 2 giờ (0 %); hết hạn thanh toán do hệ thống hủy 10 phút sau khi đặt
+  const cancelKind =
+    past.status === "CANCELLED"
+      ? "expired"
+      : refundPercent === null
+        ? null
+        : refundPercent >= 100
+          ? "early"
+          : refundPercent > 0
+            ? "mid"
+            : "last";
+  const bookingStatus = refundPercent === null ? past.status : refundPercent > 0 ? "CANCELLED_REFUNDED" : "CANCELLED";
+  const customerCancel = refundPercent !== null;
+
+  const booking = await one<{ id: string; created_at: Date; cancelled_at: Date | null }>(
     client,
     `with d as (select ((now() at time zone '${VN_TZ}')::date - $4::int) as play_date)
      insert into bookings (branch_id, customer_id, booking_date, status, source, created_by, booking_code, created_at, updated_at,
-                           cancelled_at, cancel_source, cancel_reason)
+                           cancelled_by, cancelled_at, cancel_source, cancel_reason, cancel_refund_percent)
      select $1, $2, d.play_date, $3::booking_status, 'ONLINE', $2,
             'BK-' || to_char(d.play_date - 1, 'YYYYMMDD') || '-' || lpad(nextval('booking_code_seq')::text, 6, '0'),
             (d.play_date - 1 + time '10:00') at time zone '${VN_TZ}', (d.play_date - 1 + time '10:00') at time zone '${VN_TZ}',
-            case when $5 then (d.play_date - 1 + time '10:10') at time zone '${VN_TZ}' end,
-            case when $5 then 'SYSTEM'::cancel_source_enum end,
-            case when $5 then 'PAYMENT_EXPIRED'::booking_cancel_reason end
-       from d returning id`,
-    [branchId, customerId, past.status, past.daysAgo, cancelled],
+            case when $7 then $2::uuid end,
+            case $5::text
+              when 'expired' then (d.play_date - 1 + time '10:10') at time zone '${VN_TZ}'
+              when 'early' then (d.play_date - 1 + time '10:10') at time zone '${VN_TZ}'
+              when 'mid' then (d.play_date + $6::time - interval '5 hours') at time zone '${VN_TZ}'
+              when 'last' then (d.play_date + $6::time - interval '1 hour') at time zone '${VN_TZ}'
+            end,
+            case when $5::text is null then null when $7 then 'CUSTOMER'::cancel_source_enum else 'SYSTEM'::cancel_source_enum end,
+            case when $5::text is null then null when $7 then 'CUSTOMER_CANCELLED'::booking_cancel_reason else 'PAYMENT_EXPIRED'::booking_cancel_reason end,
+            $8::numeric
+       from d returning id, created_at, cancelled_at`,
+    [branchId, customerId, bookingStatus, past.daysAgo, cancelKind, past.start, customerCancel, refundPercent],
   );
   await client.query(
     `insert into booking_courts (booking_id, court_id, date, start_time, end_time, is_active)
      values ($1, $2, (now() at time zone '${VN_TZ}')::date - $3::int, $4::time, $5::time, false)`,
-    [id, courtId, past.daysAgo, past.start, past.end],
+    [booking.id, courtId, past.daysAgo, past.start, past.end],
   );
+  if (refundPercent === null) return;
+
+  const refundAmount = roundVnd((SEED_DEPOSIT_AMOUNT * refundPercent) / 100);
+  const invoice = await one<{ id: string }>(
+    client,
+    `insert into invoices (booking_id, court_fee, service_fee, final_total, payment_status, created_at, updated_at, invoice_code,
+                          deposit_rate, deposit_amount, deposit_source)
+     values ($1, $2::numeric, 0, $2::numeric, $3::invoice_payment_status, $4::timestamptz, $4::timestamptz,
+             'INV-' || to_char(($4::timestamptz at time zone '${VN_TZ}')::date, 'YYYYMMDD') || '-' || lpad(nextval('invoice_code_seq')::text, 6, '0'),
+             $5::numeric / $2::numeric, $5::numeric, 'TADSS')
+     returning id`,
+    [booking.id, SEED_COURT_FEE, refundAmount > 0 ? "REFUNDED" : "PARTIALLY_PAID", booking.created_at, SEED_DEPOSIT_AMOUNT],
+  );
+  const payment = await one<{ id: string }>(
+    client,
+    `insert into payments (invoice_id, method, amount, refunded_amount, status, transaction_ref, paid_at, created_at, updated_at)
+     values ($1, 'VNPAY', $2::numeric, $3::numeric, 'SUCCESS', 'E2E-SEED-' || replace(gen_random_uuid()::text, '-', ''),
+             $4::timestamptz + interval '5 minutes', $4::timestamptz, $4::timestamptz)
+     returning id`,
+    [invoice.id, SEED_DEPOSIT_AMOUNT, refundAmount, booking.created_at],
+  );
+  if (refundAmount > 0) {
+    // created_at của khoản hoàn trùng cancelled_at của đơn: luật SC6-15 coi đó là khoản tạo trong chính lệnh hủy
+    await client.query(
+      `insert into refunds (payment_id, amount, refund_percent, status, processed_by, processed_at, created_at)
+       values ($1, $2::numeric, $3::numeric, 'COMPLETED', $4, $5::timestamptz + interval '1 hour', $5::timestamptz)`,
+      [payment.id, refundAmount, refundPercent, processedBy, booking.cancelled_at],
+    );
+  }
 }
 
 export async function seed(): Promise<RunState> {
@@ -243,21 +322,18 @@ export async function seed(): Promise<RunState> {
     await assign(client, users["MGR-B1"].id, branches.B.id, "MANAGER");
     await assign(client, users["STAFF-A1"].id, branches.A.id, "STAFF");
 
-    // Hạng thấp nhất cho mọi khách, CUS-SLV hạng thứ hai (đặc tả E2E Mục 3.1)
-    const { rows: tiers } = await client.query<{ id: string; min_points: number }>(`select id, min_points from loyalty_tiers order by min_points limit 2`);
-    if (tiers.length !== 2) throw new Error("E2E seed: cần ít nhất hai hạng thành viên");
+    // Hạng thấp nhất cho mọi khách, CUS-SLV hạng thứ hai, CUS-P5 hạng thứ ba = GOLD (đặc tả E2E Mục 3.1); hạng lấy từ DB theo min_points tăng dần
+    const { rows: tiers } = await client.query<{ id: string; min_points: number }>(`select id, min_points from loyalty_tiers order by min_points`);
+    const tierCount = Object.values(CUSTOMER_TIER_INDEX).reduce((max, index) => Math.max(max, index ?? 0), 0) + 1;
+    if (tiers.length < tierCount) throw new Error(`E2E seed: cần ít nhất ${tierCount} hạng thành viên, DB có ${tiers.length}`);
     for (const alias of CUSTOMER_ALIASES) {
-      const tier = alias === "CUS-SLV" ? tiers[1] : tiers[0];
+      const tier = tiers[CUSTOMER_TIER_INDEX[alias] ?? 0];
       users[alias] = await insertCustomer(client, runId, alias, passwordHash, tier.id, tier.min_points);
     }
 
     const historyCourt = branches.B.standardCourtIds[4];
-    for (const daysAgo of [3, 2]) {
-      await insertPastBooking(client, users["CUS-REVIEW"].id, branches.B.id, historyCourt, { daysAgo, start: "08:00", end: "09:00", status: "NO_SHOW" });
-    }
-    await insertPastBooking(client, users["CUS-NOSHOW"].id, branches.B.id, historyCourt, { daysAgo: 3, start: "10:00", end: "11:00", status: "NO_SHOW" });
-    for (const daysAgo of [10, 9, 8, 7, 6]) {
-      await insertPastBooking(client, users["CUS-EXPIRY"].id, branches.B.id, historyCourt, { daysAgo, start: "08:00", end: "09:00", status: "CANCELLED" });
+    for (const alias of CUSTOMER_ALIASES) {
+      for (const past of SEED_HISTORY[alias] ?? []) await insertPastBooking(client, users[alias].id, branches.B.id, historyCourt, past, users["OWNER-1"].id);
     }
 
     // PROMO-PCT: 10 %, trần 50.000 đ, hiệu lực từ hôm nay 30 ngày; khuyến mãi của BE dùng chung mọi chi nhánh nên dọn về INACTIVE sau lượt
