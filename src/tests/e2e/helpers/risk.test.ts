@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { expectedDepositRate, expectedRiskAssessment, expectedRiskRate, leadDaysBetween, type RiskParams, type RiskTable } from "@/e2e/helpers/risk";
-import type { HistoryCounts } from "@/e2e/setup/history";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  eventWeight,
+  expectedDepositRate,
+  expectedRiskAssessment,
+  expectedRiskRate,
+  leadDaysBetween,
+  weightedAdverse,
+  type RiskParams,
+  type RiskTable,
+} from "@/e2e/helpers/risk";
+import type { HistoryCounts, HistoryEvent, HistoryEventType } from "@/e2e/setup/history";
 
 // Số kỳ vọng sinh bằng chính `risk_table.score` của TADSS (Python, số Decimal) với bảng `smashcourt-v1` và tham số khởi điểm
 // (PLo 0,10, PHi 0,40, RLo 0,2, RHi 0,8, M 20, MCustomer 5), chạy ở TADSS-Runtime/tools:
@@ -150,5 +161,174 @@ describe("leadDaysBetween", () => {
   });
   it("giờ chơi trước giờ đặt ⇒ âm", () => {
     assert.equal(leadDaysBetween(requested, new Date("2026-11-30T20:00:00Z")), -1);
+  });
+});
+
+// ---------------------------------------------------------------- suy giảm theo thời gian (I1)
+
+// Nguồn: 49 ca đại diện chép từ TADSS-Runtime/tests/TADSS.UnitTests/TestData/RiskEventWeightVectors.json (sinh bằng tools/evidence/risk_vector_time.py):
+// biên 0, 1 tick, quanh 1 / 2 / 63 / 64 nửa đời và long.MaxValue ở nửa đời 1, 180, 730, thêm 16 ca ngẫu nhiên có seed. [ageTicks, halfLifeDays, weight]
+const WEIGHT_SAMPLES: Array<[string, number, string]> = [
+  ["0", 1, "1.000000000000"],
+  ["1", 1, "0.999999999999"],
+  ["863999999999", 1, "0.500000000000"],
+  ["864000000000", 1, "0.500000000000"],
+  ["864000000001", 1, "0.500000000000"],
+  ["1728000000000", 1, "0.250000000000"],
+  ["54432000000000", 1, "0.000000000000"],
+  ["55295999999999", 1, "0.000000000000"],
+  ["55296000000000", 1, "0.000000000000"],
+  ["55296000000001", 1, "0.000000000000"],
+  ["9223372036854775807", 1, "0.000000000000"],
+  ["0", 180, "1.000000000000"],
+  ["1", 180, "1.000000000000"],
+  ["155519999999999", 180, "0.500000000000"],
+  ["155520000000000", 180, "0.500000000000"],
+  ["155520000000001", 180, "0.500000000000"],
+  ["311040000000000", 180, "0.250000000000"],
+  ["9797760000000000", 180, "0.000000000000"],
+  ["9953279999999999", 180, "0.000000000000"],
+  ["9953280000000000", 180, "0.000000000000"],
+  ["9953280000000001", 180, "0.000000000000"],
+  ["9223372036854775807", 180, "0.000000000000"],
+  ["0", 730, "1.000000000000"],
+  ["1", 730, "1.000000000000"],
+  ["630719999999999", 730, "0.500000000000"],
+  ["630720000000000", 730, "0.500000000000"],
+  ["630720000000001", 730, "0.500000000000"],
+  ["1261440000000000", 730, "0.250000000000"],
+  ["39735360000000000", 730, "0.000000000000"],
+  ["40366079999999999", 730, "0.000000000000"],
+  ["40366080000000000", 730, "0.000000000000"],
+  ["40366080000000001", 730, "0.000000000000"],
+  ["9223372036854775807", 730, "0.000000000000"],
+  ["5382132315680961", 96, "0.000000000000"],
+  ["1359", 808, "0.999999999999"],
+  ["16", 4528, "1.000000000000"],
+  ["18", 36500, "1.000000000000"],
+  ["307139", 3963, "0.999999999938"],
+  ["3301515603862919", 153, "0.000000030320"],
+  ["6253564097", 2147483647, "0.999999999998"],
+  ["26531124440733", 2187, "0.990314836672"],
+  ["44762939415", 1, "0.964725925579"],
+  ["143545391", 90, "0.999998720447"],
+  ["602694746728810", 1392, "0.706556528240"],
+  ["1209", 3408, "1.000000000000"],
+  ["902963729", 3734, "0.999999805997"],
+  ["211214681656284610", 4230, "0.000000000000"],
+  ["11", 1580, "1.000000000000"],
+  ["230886886062323", 730, "0.775893875585"],
+];
+
+describe("eventWeight — khớp từng chữ số với vector TADSS (RiskEventWeightVectors.json)", () => {
+  for (const [age, halfLife, weight] of WEIGHT_SAMPLES) {
+    it(`tuổi ${age} tick, nửa đời ${halfLife} ngày ⇒ ${weight}`, () => assert.equal(eventWeight(BigInt(age), halfLife), weight));
+  }
+
+  // Toàn bộ file vector khi có repo TADSS cạnh (workspace 4 repo); CI riêng của FE không có thì bỏ qua, 49 ca trên vẫn chạy
+  const full = resolve(process.cwd(), "../TADSS-Runtime/tests/TADSS.UnitTests/TestData/RiskEventWeightVectors.json");
+  it("toàn bộ vector TADSS (nếu có)", { skip: !existsSync(full) && "không có repo TADSS cạnh FE" }, () => {
+    const cases = (JSON.parse(readFileSync(full, "utf8")) as { cases: Array<{ ageTicks: number | string; halfLifeDays: number; weight: string }> }).cases;
+    assert.ok(cases.length > 1000);
+    for (const item of cases) assert.equal(eventWeight(BigInt(item.ageTicks), item.halfLifeDays), item.weight, `tuổi ${item.ageTicks}, nửa đời ${item.halfLifeDays}`);
+  });
+
+  it("đầu vào sai: tuổi âm, nửa đời 0 hoặc không nguyên", () => {
+    assert.throws(() => eventWeight(BigInt(-1), 180), /âm/);
+    assert.throws(() => eventWeight(BigInt(0), 0), /HalfLifeDays/);
+    assert.throws(() => eventWeight(BigInt(0), 1.5), /HalfLifeDays/);
+  });
+});
+
+describe("expectedDepositRate — k suy giảm theo thời gian, khớp ca `time-*` của RiskAdjustedVectors.json", () => {
+  const requestedAt = new Date("2026-12-15T03:00:00Z");
+  const MINUTE = 60_000;
+  const counts = (partial: Partial<HistoryCounts>): HistoryCounts => ({ completed: 0, noShow: 0, cancelled: 0, lateCancelled: 0, paymentExpired: 0, ...partial });
+  const list = (...pairs: Array<[HistoryEventType, number]>): HistoryEvent[] =>
+    pairs.map(([type, ageMinutes]) => ({ type, occurredAt: new Date(requestedAt.getTime() - ageMinutes * MINUTE) }));
+  const DAY = 1440;
+  const rate = (baseRate: number, c: Partial<HistoryCounts>, events: HistoryEvent[], halfLifeDays?: number) =>
+    expectedDepositRate({ baseRate, counts: counts(c), events, requestedAt, leadDays: 2, halfLifeDays });
+
+  // [id vector, nền, bộ đếm, sự kiện (loại, tuổi phút), nửa đời, k có trọng số 4 chữ số, mức cuối]
+  type Row = [string, number, Partial<HistoryCounts>, Array<[HistoryEventType, number]>, number | undefined, string, number];
+  const full20: Array<[HistoryEventType, number]> = Array.from({ length: 19 }, (_, index) => ["COMPLETED", (index + 1) * DAY]);
+  const rows: Row[] = [
+    ["time-no-show-3d", 0.5, { noShow: 1 }, [["NO_SHOW", 3 * DAY]], undefined, "0.9885", 0.7948],
+    ["time-no-show-730d", 0.5, { noShow: 1 }, [["NO_SHOW", 730 * DAY]], undefined, "0.0601", 0.5],
+    ["time-no-show-1-minute", 0.5, { noShow: 1 }, [["NO_SHOW", 1]], undefined, "1.0000", 0.7986],
+    ["time-no-show-half-life", 0.5, { noShow: 1 }, [["NO_SHOW", 180 * DAY]], undefined, "0.5000", 0.632],
+    ["time-no-show-100-years", 0.5, { noShow: 1 }, [["NO_SHOW", 36_500 * DAY]], undefined, "0.0000", 0.5],
+    ["time-gold-400d", 0.3, { completed: 2, noShow: 1 }, [["COMPLETED", 30 * DAY], ["NO_SHOW", 400 * DAY], ["COMPLETED", 500 * DAY]], undefined, "0.2143", 0.4026],
+    ["time-base-0-400d", 0, { noShow: 1 }, [["NO_SHOW", 400 * DAY]], undefined, "0.2143", 0.5367],
+    [
+      "time-mixed",
+      0.5,
+      { completed: 4, noShow: 1, cancelled: 1, lateCancelled: 2, paymentExpired: 1 },
+      [["COMPLETED", 2 * DAY], ["LATE_CANCELLED", 10 * DAY], ["COMPLETED", 40 * DAY], ["NO_SHOW", 90 * DAY], ["CANCELLED", 120 * DAY], ["LATE_CANCELLED", 200 * DAY], ["PAYMENT_EXPIRED", 260 * DAY], ["COMPLETED", 300 * DAY], ["COMPLETED", 420 * DAY]],
+      undefined,
+      "2.1323",
+      0.5428,
+    ],
+    ["time-20-completed-no-show-outside", 0.5, { completed: 25, noShow: 1 }, Array.from({ length: 20 }, (_, index): [HistoryEventType, number] => ["COMPLETED", (index + 1) * 7 * DAY]), undefined, "0.5833", 0.5],
+    ["time-partial-list", 0.5, { completed: 3, noShow: 1, lateCancelled: 2 }, [["COMPLETED", 5 * DAY], ["LATE_CANCELLED", 20 * DAY], ["COMPLETED", 60 * DAY]], undefined, "2.5133", 0.7108],
+    ["time-only-non-loss-events", 0.5, { completed: 3, noShow: 1, cancelled: 1, paymentExpired: 1 }, [["COMPLETED", 3 * DAY], ["CANCELLED", 9 * DAY], ["PAYMENT_EXPIRED", 15 * DAY]], undefined, "0.9439", 0.5],
+    ["time-same-instant", 0.5, { completed: 1, noShow: 1 }, [["NO_SHOW", 50 * DAY], ["COMPLETED", 50 * DAY]], undefined, "0.8249", 0.6345],
+    ["time-half-life-max", 0.5, { noShow: 1 }, [["NO_SHOW", 3 * DAY]], 2_147_483_647, "1.0000", 0.7986],
+    ["time-half-life-1", 0.5, { noShow: 1 }, [["NO_SHOW", 3 * DAY]], 1, "0.1250", 0.507],
+    ["time-full-list-push-out-before", 0.5, { completed: 19, lateCancelled: 10 }, [...full20, ["LATE_CANCELLED", 1000 * DAY]], undefined, "0.2126", 0.5],
+    ["time-full-list-push-out-after", 0.5, { completed: 20, lateCancelled: 10 }, [["COMPLETED", DAY / 2], ...full20], undefined, "9.2945", 0.6109],
+  ];
+  for (const [id, base, c, pairs, halfLife, weighted, expected] of rows) {
+    it(`${id}: k có trọng số ${weighted} ⇒ mức cọc ${expected}`, () => {
+      const events = list(...pairs);
+      assert.equal(Number(weightedAdverse(counts(c), events, requestedAt, halfLife ?? 180)).toFixed(4), weighted);
+      assert.equal(rate(base, c, events, halfLife), expected);
+    });
+  }
+
+  it("khách sạch (không thiệt hại) giữ mức nền dù có sự kiện", () => {
+    assert.equal(rate(0.5, { completed: 3 }, list(["COMPLETED", DAY])), 0.5);
+  });
+
+  it("không có sự kiện ⇒ không suy giảm (P1 = 0,7986); có sự kiện mà thiếu requestedAt ⇒ lỗi", () => {
+    assert.equal(expectedDepositRate({ baseRate: 0.5, counts: counts({ noShow: 1 }), leadDays: 2 }), 0.7986);
+    assert.equal(weightedAdverse(counts({ noShow: 1 }), [], requestedAt, 180), "1");
+    assert.throws(() => expectedDepositRate({ baseRate: 0.5, counts: counts({ noShow: 1 }), events: list(["NO_SHOW", DAY]), leadDays: 2 }), /requestedAt/);
+  });
+
+  it("số sự kiện thiệt hại vượt bộ đếm ⇒ lỗi; sự kiện sau thời điểm đặt ⇒ lỗi", () => {
+    assert.throws(() => weightedAdverse(counts({}), list(["NO_SHOW", DAY]), requestedAt, 180), /vượt/);
+    assert.throws(() => weightedAdverse(counts({ noShow: 1 }), list(["NO_SHOW", -DAY]), requestedAt, 180), /âm/);
+  });
+
+  // Toàn bộ nhóm `time` của vector TADSS (bảng smashcourt-v1, nền APPROVED) khi có repo TADSS cạnh FE
+  const file = resolve(process.cwd(), "../TADSS-Runtime/tests/TADSS.UnitTests/TestData/RiskAdjustedVectors.json");
+  it("mọi ca `time` smashcourt-v1 của RiskAdjustedVectors.json (nếu có)", { skip: !existsSync(file) && "không có repo TADSS cạnh FE" }, () => {
+    interface VectorCase {
+      id: string;
+      group: string;
+      table: string;
+      halfLifeDays?: number;
+      customer: { history: Record<string, number>; events?: Array<{ type: HistoryEventType; ageMinutes: number }> };
+      reservation: { leadMinutes: number };
+      base: { rate: string };
+      expected: { status: string; rate: string; path: string };
+    }
+    const cases = (JSON.parse(readFileSync(file, "utf8")) as { cases: VectorCase[] }).cases.filter((item) => item.group === "time" && item.table === "smashcourt-v1" && item.expected.path === "scored");
+    assert.ok(cases.length >= 15);
+    for (const item of cases) {
+      const h = item.customer.history;
+      const events = list(...(item.customer.events ?? []).map((entry): [HistoryEventType, number] => [entry.type, entry.ageMinutes]));
+      const actual = expectedDepositRate({
+        baseRate: item.base.rate,
+        counts: { completed: h.Completed ?? 0, noShow: h.NoShow ?? 0, cancelled: h.Cancelled ?? 0, lateCancelled: h.LateCancelled ?? 0, paymentExpired: h.PaymentExpired ?? 0 },
+        events,
+        requestedAt,
+        halfLifeDays: item.halfLifeDays,
+        leadDays: Math.floor(item.reservation.leadMinutes / DAY),
+      });
+      assert.equal(actual, Number(item.expected.rate), item.id);
+    }
   });
 });

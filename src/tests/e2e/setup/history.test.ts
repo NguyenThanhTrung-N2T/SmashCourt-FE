@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { expectedRiskRate } from "@/e2e/helpers/risk";
+import { expectedDepositRate, expectedRiskRate } from "@/e2e/helpers/risk";
 import type { CustomerAlias } from "@/e2e/setup/env"; // chỉ kiểu: env.ts đọc biến môi trường và `__dirname`, không nạp được trong test ESM
-import { historyCounts, riskCounters, SEED_HISTORY } from "@/e2e/setup/history";
+import { historyCounts, historyEvents, riskCounters, SEED_HISTORY, type PastBooking } from "@/e2e/setup/history";
 
 // Lịch sử seed của khách thử phải cho đúng (n, k) của plan 6D-C Mục 6.1 theo cách BE đếm (CustomerHistoryCalculator, bảng smashcourt-v1),
 // và `expectedRiskRate` từ (n, k) đó phải ra mức cọc của chân dung (số sinh bằng risk_table.score của TADSS, xem risk.test.ts).
@@ -69,5 +69,47 @@ describe("mức cọc kỳ vọng của khách seed (expectedRiskRate từ bộ 
     assert.equal(rate("CUS-P3", 0.3), 0.7195);
     assert.equal(rate("CUS-P5", 0.3), 0.4356);
     assert.equal(rate("CUS-P6", 0.5), 0.5);
+  });
+});
+
+describe("sự kiện có ngày của lịch sử seed (historyEvents) và suy giảm theo thời gian", () => {
+  const today = "2026-12-15";
+
+  it("mốc từng loại đúng như seed.ts ghi: kết thúc ca chơi, hết hạn 10:10 hôm trước, hủy muộn 5 giờ / 1 giờ trước giờ vào sân", () => {
+    const entries: PastBooking[] = [
+      { daysAgo: 3, start: "08:00", end: "09:00", status: "NO_SHOW" },
+      { daysAgo: 10, start: "08:00", end: "09:00", status: "CANCELLED" },
+      { daysAgo: 8, start: "18:00", end: "19:00", status: "CANCELLED_AFTER_PAYMENT", refundPercent: 100 },
+      { daysAgo: 7, start: "18:00", end: "19:00", status: "CANCELLED_AFTER_PAYMENT", refundPercent: 50 },
+      { daysAgo: 5, start: "18:00", end: "19:00", status: "CANCELLED_AFTER_PAYMENT", refundPercent: 0 },
+    ];
+    const iso = historyEvents(entries, today).map((item) => [item.type, item.occurredAt.toISOString()]);
+    assert.deepEqual(iso, [
+      ["NO_SHOW", "2026-12-12T02:00:00.000Z"], // 09:00 giờ VN
+      ["LATE_CANCELLED", "2026-12-10T10:00:00.000Z"], // 18:00 VN ngày 10/12 − 1 giờ = 17:00 VN
+      ["LATE_CANCELLED", "2026-12-08T06:00:00.000Z"], // 18:00 VN ngày 8/12 − 5 giờ = 13:00 VN
+      ["CANCELLED", "2026-12-06T03:10:00.000Z"], // 10:10 VN ngày 6/12
+      ["PAYMENT_EXPIRED", "2026-12-04T03:10:00.000Z"], // 10:10 VN ngày 4/12
+    ]);
+  });
+
+  it("chỉ giữ 20 sự kiện gần nhất, mới nhất trước", () => {
+    const entries: PastBooking[] = Array.from({ length: 25 }, (_, index) => ({ daysAgo: index + 1, start: "08:00", end: "09:00", status: "COMPLETED" }));
+    const list = historyEvents(entries, today);
+    assert.equal(list.length, 20);
+    assert.ok(list.every((item, index) => index === 0 || list[index - 1].occurredAt.getTime() > item.occurredAt.getTime()));
+  });
+
+  it("P1 (không đến 3 ngày trước) đặt đúng lúc 10:00 VN hôm nay: k có trọng số < 1 ⇒ mức cọc dưới 0,7986 (cùng hình dạng ca time-no-show-3d)", () => {
+    const entries = SEED_HISTORY["CUS-P1"] ?? [];
+    const requestedAt = new Date("2026-12-15T03:00:00Z");
+    const rate = expectedDepositRate({ baseRate: 0.5, counts: historyCounts(entries), events: historyEvents(entries, today), requestedAt, leadDays: 2 });
+    assert.ok(rate > 0.79 && rate < 0.7986, `rate ${rate}`);
+  });
+
+  it("P9 (không đến 400 ngày trước) gần như hết hiệu lực: mức cọc quanh 0,5367", () => {
+    const entries = SEED_HISTORY["CUS-P9"] ?? [];
+    const rate = expectedDepositRate({ baseRate: 0.5, counts: historyCounts(entries), events: historyEvents(entries, today), requestedAt: new Date("2026-12-15T03:00:00Z"), leadDays: 2 });
+    assert.ok(rate > 0.5 && rate < 0.54, `rate ${rate}`);
   });
 });

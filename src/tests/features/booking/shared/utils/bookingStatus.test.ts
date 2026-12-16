@@ -235,16 +235,17 @@ describe("getStaffDepositSummary (cọc 0)", () => {
   });
 });
 
-// F9: nhãn tỷ lệ cọc giữ tới 2 chữ số thập phân (trap #21: 0.0715 không được thành "7%")
+// F9: nhãn tỷ lệ cọc giữ tới 2 chữ số thập phân (trap #21: 0.0715 không được thành "7 %")
 describe("formatDepositPercent", () => {
   const cases: Array<[number | null | undefined, string]> = [
-    [0.3, "30%"],
-    [0.5, "50%"],
-    [1, "100%"],
-    [0, "0%"],
-    [0.0715, "7.15%"],
-    [0.125, "12.5%"],
-    [0.0001, "0.01%"],
+    [0.3, "30 %"],
+    [0.5, "50 %"],
+    [1, "100 %"],
+    [0, "0 %"],
+    [0.0715, "7,15 %"],
+    [0.125, "12,5 %"],
+    [0.0001, "0,01 %"],
+    [0.7986, "79,86 %"],
     [null, ""],
     [undefined, ""],
     [Number.NaN, ""],
@@ -268,7 +269,7 @@ describe("getStaffDepositSummary (trạng thái thanh toán, nguồn)", () => {
     const summary = getStaffDepositSummary({ ...paid, paymentStatus: "UNPAID" });
     assert.equal(summary?.isPaid, false);
     assert.equal(summary?.depositLabel, "Cọc phải trả");
-    assert.equal(summary?.rateLabel, "7.15%");
+    assert.equal(summary?.rateLabel, "7,15 %");
     assert.equal(summary?.remainingLabel, null);
   });
 
@@ -297,7 +298,7 @@ describe("getStaffDepositSummary (trạng thái thanh toán, nguồn)", () => {
       paymentStatus: "PAID",
     });
     assert.equal(summary?.sourceLabel, "Dự phòng cọc 100%");
-    assert.equal(summary?.rateLabel, "100%");
+    assert.equal(summary?.rateLabel, "100 %");
   });
 });
 

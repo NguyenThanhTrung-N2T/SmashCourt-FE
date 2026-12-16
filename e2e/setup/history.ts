@@ -55,6 +55,59 @@ export function historyCounts(entries: readonly PastBooking[]): HistoryCounts {
   return counts;
 }
 
+/** Loại sự kiện lịch sử của contract v3 (BE gửi cho TADSS) */
+export type HistoryEventType = "COMPLETED" | "NO_SHOW" | "CANCELLED" | "LATE_CANCELLED" | "PAYMENT_EXPIRED";
+
+/** Một sự kiện lịch sử có ngày: `occurredAt` là mốc BE dùng (giờ kết thúc ca chơi, hoặc giờ hủy) */
+export interface HistoryEvent {
+  type: HistoryEventType;
+  occurredAt: Date;
+}
+
+/** BE gửi tối đa chừng này sự kiện gần nhất (`CustomerHistoryCalculator.MaxEvents`) */
+export const MAX_HISTORY_EVENTS = 20;
+
+const VN_OFFSET_MS = 7 * 3_600_000;
+
+/** Đổi ngày "YYYY-MM-DD" + giờ "HH:mm" theo giờ Việt Nam (UTC+7) thành thời điểm tuyệt đối, trừ `daysBack` ngày */
+function vnInstant(todayVN: string, daysBack: number, time: string): Date {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(todayVN);
+  const clock = /^(\d{2}):(\d{2})$/.exec(time);
+  if (!date || !clock) throw new Error(`E2E history: ngày "${todayVN}" hoặc giờ "${time}" sai định dạng`);
+  const local = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]) - daysBack, Number(clock[1]), Number(clock[2]));
+  return new Date(local - VN_OFFSET_MS);
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Sự kiện có ngày của một đơn seed, đúng mốc `seed.ts` ghi và `CustomerHistoryCalculator` đọc (`todayVN` = ngày hôm nay giờ VN):
+ * COMPLETED / NO_SHOW theo giờ kết thúc ca chơi; hết hạn thanh toán và hủy sớm lúc 10:10 ngày trước ngày chơi;
+ * hủy muộn 2–24 giờ: 5 giờ trước giờ vào sân; hủy muộn 0 %: 1 giờ trước giờ vào sân.
+ */
+export function historyEventOf(entry: PastBooking, todayVN: string): HistoryEvent {
+  const play = (time: string) => vnInstant(todayVN, entry.daysAgo, time);
+  switch (entry.status) {
+    case "COMPLETED":
+      return { type: "COMPLETED", occurredAt: play(entry.end) };
+    case "NO_SHOW":
+      return { type: "NO_SHOW", occurredAt: play(entry.end) };
+    case "CANCELLED":
+      return { type: "PAYMENT_EXPIRED", occurredAt: vnInstant(todayVN, entry.daysAgo + 1, "10:10") };
+    case "CANCELLED_AFTER_PAYMENT":
+      if (entry.refundPercent >= 100) return { type: "CANCELLED", occurredAt: vnInstant(todayVN, entry.daysAgo + 1, "10:10") };
+      return { type: "LATE_CANCELLED", occurredAt: new Date(play(entry.start).getTime() - (entry.refundPercent > 0 ? 5 : 1) * HOUR_MS) };
+  }
+}
+
+/** Danh sách sự kiện BE gửi TADSS: mới nhất trước, tối đa `MAX_HISTORY_EVENTS` (cùng thời điểm thì theo tên loại, như BE) */
+export function historyEvents(entries: readonly PastBooking[], todayVN: string): HistoryEvent[] {
+  return entries
+    .map((entry) => historyEventOf(entry, todayVN))
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0))
+    .slice(0, MAX_HISTORY_EVENTS);
+}
+
 /**
  * `n` và `k` của khách theo bảng `smashcourt-v1` (plan 6D-C Mục 3.2): `k` = không đến + hủy muộn;
  * `n` = hoàn tất + không đến + hủy + hủy muộn (hết hạn thanh toán không tính vì đơn chưa bao giờ thành).

@@ -599,11 +599,11 @@ test("E2E-23 — Quản lý duyệt mức cọc lẻ 7,15 %: cùng số cọc, c
     await expectToast(manager, "Duyệt đơn đặt sân thành công");
   });
 
-  await step(customer, "Bước 2: trang kết quả của khách hiện Tiền cọc (7.15%) đúng số tiền, không có 7%", async () => {
+  await step(customer, "Bước 2: trang kết quả của khách hiện Tiền cọc (7,15 %) đúng số tiền, không có 7 %", async () => {
     await fullLoad(customer, `/bookings/result?bookingId=${booking.bookingId}`);
-    await expect(customer.getByText("Tiền cọc (7.15%)")).toBeVisible({ timeout: 30_000 });
+    await expect(customer.getByText("Tiền cọc (7,15 %)")).toBeVisible({ timeout: 30_000 });
     await expect(customer.getByText(moneyText(deposit)).first()).toBeVisible();
-    await expect(customer.getByText("(7%)")).toHaveCount(0);
+    await expect(customer.getByText("(7 %)")).toHaveCount(0);
   });
 
   await step(customer, "Bước 3a: khách thanh toán cọc (link VNPay đúng số cọc), thanh toán giả thành công", async () => {
@@ -617,12 +617,12 @@ test("E2E-23 — Quản lý duyệt mức cọc lẻ 7,15 %: cùng số cọc, c
     expect((await getBooking(booking.bookingId)).status).toBe("PAID_ONLINE");
   }, pages);
 
-  await step(customer, "Bước 3b: khách mở chi tiết đơn (Tiền cọc đã trả 7.15%) và hủy khi còn hơn 24 giờ ⇒ hoàn 100 % = số cọc", async () => {
+  await step(customer, "Bước 3b: khách mở chi tiết đơn (Tiền cọc đã trả 7,15 %) và hủy khi còn hơn 24 giờ ⇒ hoàn 100 % = số cọc", async () => {
     await goTo(customer, "/bookings");
     await historyCard(customer, booking.bookingCode).getByRole("button", { name: "Xem chi tiết" }).click();
     // Modal dùng chung không có role="dialog": tìm theo tiêu đề và nội dung (dòng hoàn tiền chỉ có trong modal)
     await expect(customer.getByRole("heading", { name: "Chi tiết đặt sân" })).toBeVisible({ timeout: 15_000 });
-    await expect(customer.getByText("Tiền cọc đã trả (7.15%)")).toBeVisible();
+    await expect(customer.getByText("Tiền cọc đã trả (7,15 %)")).toBeVisible();
     await customer.getByRole("button", { name: "Hủy đặt sân" }).click();
     await expect(customer.getByRole("heading", { name: "Xác nhận hủy đặt sân" })).toBeVisible();
     await expect(customer.getByText("Tỷ lệ hoàn tiền")).toBeVisible({ timeout: 15_000 });

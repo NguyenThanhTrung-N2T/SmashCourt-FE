@@ -263,13 +263,14 @@ export function getDepositSourceText(source?: DepositSource | string | null): st
 }
 
 /**
- * Format decimal deposit rate (0..1, up to 4 decimals) as percentage up to 2 decimals.
- * Avoids rounding 0.0715 to "7%" (trap #21).
+ * Format decimal deposit rate (0..1, up to 4 decimals) as percentage up to 2 decimals,
+ * dấu phẩy thập phân và khoảng trắng trước "%" ("79,86 %") như câu giải thích của BE.
+ * Avoids rounding 0.0715 to "7 %" (trap #21).
  */
 export function formatDepositPercent(depositRate?: number | null): string {
   if (depositRate == null || !Number.isFinite(depositRate)) return '';
   const percent = Math.round(depositRate * 10000) / 100;
-  return `${Number(percent.toFixed(2))}%`;
+  return `${String(Number(percent.toFixed(2))).replace('.', ',')} %`;
 }
 
 /**

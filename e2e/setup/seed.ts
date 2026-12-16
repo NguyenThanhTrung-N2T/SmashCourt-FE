@@ -247,7 +247,7 @@ async function insertPastBooking(
      select $1, $2, d.play_date, $3::booking_status, 'ONLINE', $2,
             'BK-' || to_char(d.play_date - 1, 'YYYYMMDD') || '-' || lpad(nextval('booking_code_seq')::text, 6, '0'),
             (d.play_date - 1 + time '10:00') at time zone '${VN_TZ}', (d.play_date - 1 + time '10:00') at time zone '${VN_TZ}',
-            case when $7 then $2::uuid end,
+            null,
             case $5::text
               when 'expired' then (d.play_date - 1 + time '10:10') at time zone '${VN_TZ}'
               when 'early' then (d.play_date - 1 + time '10:10') at time zone '${VN_TZ}'
