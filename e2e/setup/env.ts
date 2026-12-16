@@ -10,11 +10,49 @@ export const RESULTS_DIR = path.join(E2E_DIR, "results");
 const RUN_FILE = path.join(AUTH_DIR, "secret.json");
 
 export type StaffAlias = "OWNER-1" | "MGR-A1" | "MGR-B1" | "STAFF-A1";
-export type CustomerAlias = "CUS-STD" | "CUS-RACE" | "CUS-SLV" | "CUS-REVIEW" | "CUS-EXPIRY" | "CUS-NOSHOW";
+/**
+ * Khách thử. Mỗi kịch bản làm ĐỔI lịch sử khách (hủy muộn, không đến, đến chơi đủ) dùng khách riêng của nó, vì từ khi `RiskAdjusted` là
+ * PRIMARY (Epic 6D-C, T16) lịch sử khách quyết định mức cọc: `CUS-REFUND` cho E2E-16 / E2E-25, `CUS-R6`, `CUS-R11`, `CUS-R12` cho nhóm R.
+ * `CUS-P*` là chân dung P1…P9 của plan 6D-C Mục 6.1, lịch sử dựng sẵn ở `history.ts`.
+ */
+export type CustomerAlias =
+  | "CUS-STD"
+  | "CUS-RACE"
+  | "CUS-SLV"
+  | "CUS-REVIEW"
+  | "CUS-EXPIRY"
+  | "CUS-NOSHOW"
+  | "CUS-REFUND"
+  | "CUS-P1"
+  | "CUS-P3"
+  | "CUS-P5"
+  | "CUS-P6"
+  | "CUS-P7"
+  | "CUS-P9"
+  | "CUS-R6"
+  | "CUS-R11"
+  | "CUS-R12";
 export type Alias = StaffAlias | CustomerAlias;
 
 export const STAFF_ALIASES: readonly StaffAlias[] = ["OWNER-1", "MGR-A1", "MGR-B1", "STAFF-A1"];
-export const CUSTOMER_ALIASES: readonly CustomerAlias[] = ["CUS-STD", "CUS-RACE", "CUS-SLV", "CUS-REVIEW", "CUS-EXPIRY", "CUS-NOSHOW"];
+export const CUSTOMER_ALIASES: readonly CustomerAlias[] = [
+  "CUS-STD",
+  "CUS-RACE",
+  "CUS-SLV",
+  "CUS-REVIEW",
+  "CUS-EXPIRY",
+  "CUS-NOSHOW",
+  "CUS-REFUND",
+  "CUS-P1",
+  "CUS-P3",
+  "CUS-P5",
+  "CUS-P6",
+  "CUS-P7",
+  "CUS-P9",
+  "CUS-R6",
+  "CUS-R11",
+  "CUS-R12",
+];
 
 export interface RunUser {
   id: string;

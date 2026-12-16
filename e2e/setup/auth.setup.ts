@@ -50,7 +50,9 @@ async function login(browser: Browser, alias: Alias, email: string, password: st
       const status = await submitLogin(page, alias);
       if (status === 429) return false;
       expect(status, `đăng nhập ${alias}`).toBe(200);
-      await page.waitForURL((url) => !url.pathname.startsWith("/auth"), { timeout: 60_000 });
+      // Đăng nhập xong FE về "/" (trang trống) rồi mới chuyển tiếp theo vai trò (khách ⇒ /bookings/new, chủ ⇒ /owner…):
+      // chờ tới trang đích để ảnh của bước có nội dung
+      await page.waitForURL((url) => !url.pathname.startsWith("/auth") && url.pathname !== "/", { timeout: 60_000 });
       await context.storageState({ path: authFile(alias) });
       return true;
     });

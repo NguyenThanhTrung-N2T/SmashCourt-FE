@@ -53,6 +53,7 @@ export interface BookingApprovalResultDto {
   depositAmount: number | null;
   remainingAmount: number | null;
   depositSource: DepositSource | null;
+  depositExplanation: string | null; // đơn chờ duyệt không có câu giải thích nên thường null
   expiresAt: string | null;
   resolvedBy: string | null;
   resolvedAt: string | null;

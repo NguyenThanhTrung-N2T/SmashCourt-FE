@@ -24,6 +24,7 @@ import {
 } from "@/src/features/booking/shared/utils/bookingStatus";
 import { formatDate, formatDateTime } from "@/src/shared/utils/date";
 import { getStaffDeadlineLines, shouldShowApprovalDeadline } from "@/src/features/booking/shared/utils/bookingDeadline";
+import { DepositExplanationNote } from "@/src/features/booking/shared/components/DepositExplanationNote";
 
 interface BookingDetailModalProps {
     isOpen: boolean;
@@ -250,6 +251,7 @@ export function BookingDetailModal({
                                                         </span>
                                                     </div>
                                                 )}
+                                                <DepositExplanationNote explanation={booking.depositExplanation} />
                                             </div>
                                         );
                                     })()}

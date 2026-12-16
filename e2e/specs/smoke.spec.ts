@@ -340,7 +340,7 @@ test("E2E-02 @smoke — Đơn cần duyệt: Quản lý duyệt kèm mức cọc
   );
 
   await step(customer, "Bước 7: trang chờ của khách tự đổi sang đã duyệt, có số cọc và nút thanh toán", async () => {
-    await expect(customer.getByText("Tiền cọc (30%)")).toBeVisible({ timeout: 30_000 });
+    await expect(customer.getByText("Tiền cọc (30 %)")).toBeVisible({ timeout: 30_000 });
     await expect(customer.getByText(moneyText(approval.deposit)).first()).toBeVisible();
     await expect(customer.getByRole("button", { name: "Thanh toán cọc ngay" })).toBeVisible();
   });

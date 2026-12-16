@@ -149,9 +149,29 @@ export async function interceptVnPay(page: Page): Promise<() => string | null> {
   let captured: string | null = null;
   await page.route(/vnpayment\.vn/, async (route) => {
     captured = route.request().url();
-    await route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: "<h1>Cổng VNPay giả của bộ E2E</h1>" });
+    await route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: fakeVnPayPage(captured) });
   });
   return () => captured;
+}
+
+/** Trang VNPay giả: in các tham số chính của link FE đã mở (số tiền, mã giao dịch, nội dung, hạn) để ảnh trong báo cáo đọc được */
+function fakeVnPayPage(paymentUrl: string): string {
+  const params = new URL(paymentUrl).searchParams;
+  const escape = (value: string) => value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+  // vnp_ExpireDate dạng yyyyMMddHHmmss theo giờ VN
+  const expire = (params.get("vnp_ExpireDate") ?? "").replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/, "$4:$5:$6 $3/$2/$1");
+  const rows: Array<[string, string]> = [
+    ["Số tiền", `${vnPayAmount(paymentUrl).toLocaleString("vi-VN")} đ`],
+    ["Mã giao dịch", params.get("vnp_TxnRef") ?? ""],
+    ["Nội dung", params.get("vnp_OrderInfo") ?? ""],
+    ["Hạn thanh toán", expire],
+  ];
+  const table = rows.map(([label, value]) => `<tr><th>${label}</th><td>${escape(value)}</td></tr>`).join("");
+  return `<!doctype html><meta charset="utf-8"><body style="font-family:system-ui,sans-serif;margin:48px;color:#1f2937">
+<h1 style="margin:0 0 4px">Cổng VNPay giả của bộ E2E</h1>
+<p style="margin:0 0 24px;color:#6b7280">Bộ kiểm thử chặn chuyển sang VNPay thật; dưới đây là link thanh toán FE đã mở.</p>
+<table style="border-collapse:collapse;font-size:18px">${table}</table>
+<style>th{text-align:left;padding:8px 24px 8px 0;color:#6b7280;font-weight:500}td{padding:8px 0;font-weight:600}</style></body>`;
 }
 
 /** Số tiền (VND) của link VNPay: vnp_Amount / 100 */

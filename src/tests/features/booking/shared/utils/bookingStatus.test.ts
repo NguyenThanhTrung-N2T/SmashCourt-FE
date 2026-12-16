@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   formatDepositPercent,
+  getDepositExplanation,
   getCancelSourceText,
   getCashRefundNotice,
   getRefundDisplay,
@@ -234,16 +235,17 @@ describe("getStaffDepositSummary (cọc 0)", () => {
   });
 });
 
-// F9: nhãn tỷ lệ cọc giữ tới 2 chữ số thập phân (trap #21: 0.0715 không được thành "7%")
+// F9: nhãn tỷ lệ cọc giữ tới 2 chữ số thập phân (trap #21: 0.0715 không được thành "7 %")
 describe("formatDepositPercent", () => {
   const cases: Array<[number | null | undefined, string]> = [
-    [0.3, "30%"],
-    [0.5, "50%"],
-    [1, "100%"],
-    [0, "0%"],
-    [0.0715, "7.15%"],
-    [0.125, "12.5%"],
-    [0.0001, "0.01%"],
+    [0.3, "30 %"],
+    [0.5, "50 %"],
+    [1, "100 %"],
+    [0, "0 %"],
+    [0.0715, "7,15 %"],
+    [0.125, "12,5 %"],
+    [0.0001, "0,01 %"],
+    [0.7986, "79,86 %"],
     [null, ""],
     [undefined, ""],
     [Number.NaN, ""],
@@ -267,7 +269,7 @@ describe("getStaffDepositSummary (trạng thái thanh toán, nguồn)", () => {
     const summary = getStaffDepositSummary({ ...paid, paymentStatus: "UNPAID" });
     assert.equal(summary?.isPaid, false);
     assert.equal(summary?.depositLabel, "Cọc phải trả");
-    assert.equal(summary?.rateLabel, "7.15%");
+    assert.equal(summary?.rateLabel, "7,15 %");
     assert.equal(summary?.remainingLabel, null);
   });
 
@@ -296,7 +298,7 @@ describe("getStaffDepositSummary (trạng thái thanh toán, nguồn)", () => {
       paymentStatus: "PAID",
     });
     assert.equal(summary?.sourceLabel, "Dự phòng cọc 100%");
-    assert.equal(summary?.rateLabel, "100%");
+    assert.equal(summary?.rateLabel, "100 %");
   });
 });
 
@@ -314,5 +316,26 @@ describe("getPaidAmountForRefund", () => {
     for (const status of ["PENDING", "PENDING_APPROVAL", "CONFIRMED"] as const) {
       assert.equal(getPaidAmountForRefund({ status, depositAmount: 56666, finalTotal: 113332 }), 0, status);
     }
+  });
+});
+
+// Câu giải thích mức cọc bị nâng do BE soạn: hiện nguyên văn khi có chữ, không có thì không hiện gì.
+describe("getDepositExplanation", () => {
+  const sentence =
+    "Cọc 80 % (mức thường 50 %) vì bạn có 1 lần không đến hoặc hủy sát giờ, gần nhất ngày 03/11/2026. Đến chơi đầy đủ thêm 4 lần nữa thì cọc về mức thường.";
+
+  it("có câu ⇒ trả nguyên văn", () => {
+    assert.equal(getDepositExplanation(sentence), sentence);
+  });
+
+  it("câu có khoảng trắng hai đầu ⇒ cắt khoảng trắng, giữ nội dung", () => {
+    assert.equal(getDepositExplanation(`  ${sentence}\n`), sentence);
+  });
+
+  it("null, undefined, rỗng hoặc toàn khoảng trắng ⇒ null (không hiện gì)", () => {
+    assert.equal(getDepositExplanation(null), null);
+    assert.equal(getDepositExplanation(undefined), null);
+    assert.equal(getDepositExplanation(""), null);
+    assert.equal(getDepositExplanation("   \n\t "), null);
   });
 });

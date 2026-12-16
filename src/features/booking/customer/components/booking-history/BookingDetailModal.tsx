@@ -32,6 +32,7 @@ import {
   getPaidAmountForRefund,
 } from "../../utils/bookingStatus";
 import { formatDepositPercent, getCashRefundNotice, getRefundDisplay } from "../../../shared/utils/bookingStatus";
+import { DepositExplanationNote } from "../../../shared/components/DepositExplanationNote";
 import { getCustomerPendingApprovalNotice } from "../../../shared/utils/bookingDeadline";
 import { useSecondsRemaining } from "../../../shared/hooks/useSecondsRemaining";
 
@@ -363,6 +364,8 @@ export function BookingDetailModal({
                       </span>
                     </div>
                   )}
+
+                  <DepositExplanationNote explanation={booking.depositExplanation} />
 
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-muted">Trạng thái thanh toán</span>

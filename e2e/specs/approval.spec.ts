@@ -294,11 +294,11 @@ test("E2E-08 — Phạm vi chi nhánh: Quản lý chỉ thấy và xử lý đơ
       await fullLoad(page, alias === "STAFF-A1" ? "/staff/bookings" : "/");
       await expect(page.locator('a[href*="booking-approvals"]')).toHaveCount(0);
       await fullLoad(page, QUEUE_URL.manager, { expectLeave: true });
-      await page.waitForURL((url) => url.pathname !== QUEUE_URL.manager, { timeout: 30_000 });
+      // Tải đầy đủ trang của vai trò khác: RoleGuard thấy sai vai trò thì đưa về "/", trang chủ chuyển tiếp về trang của vai trò
+      // (nhân viên ⇒ /staff, khách ⇒ /bookings/new); phiên giữ nguyên, không bị đăng xuất (P6-75, F24)
+      const home = alias === "STAFF-A1" ? "/staff" : "/bookings/new";
+      await page.waitForURL((url) => url.pathname === home, { timeout: 30_000 });
       const landed = new URL(page.url()).pathname;
-      // Tải đầy đủ trang của vai trò khác: RoleGuard refresh xong thấy sai vai trò thì xóa phiên và đưa về /auth/login
-      // (khi access token đã có trong bộ nhớ thì đưa về "/"); cả hai đều không cho xem hàng chờ
-      expect(["/", "/auth/login"]).toContain(landed);
       test.info().annotations.push({ type: `RoleGuard (${alias})`, description: `mở ${QUEUE_URL.manager} ⇒ bị đưa về ${landed}` });
       await expect(page.getByRole("heading", { name: /Duyệt cọc đặt sân/ })).toHaveCount(0);
       const response = await apiFor(page.context()).raw("GET", PENDING_APPROVAL);
@@ -599,11 +599,11 @@ test("E2E-23 — Quản lý duyệt mức cọc lẻ 7,15 %: cùng số cọc, c
     await expectToast(manager, "Duyệt đơn đặt sân thành công");
   });
 
-  await step(customer, "Bước 2: trang kết quả của khách hiện Tiền cọc (7.15%) đúng số tiền, không có 7%", async () => {
+  await step(customer, "Bước 2: trang kết quả của khách hiện Tiền cọc (7,15 %) đúng số tiền, không có 7 %", async () => {
     await fullLoad(customer, `/bookings/result?bookingId=${booking.bookingId}`);
-    await expect(customer.getByText("Tiền cọc (7.15%)")).toBeVisible({ timeout: 30_000 });
+    await expect(customer.getByText("Tiền cọc (7,15 %)")).toBeVisible({ timeout: 30_000 });
     await expect(customer.getByText(moneyText(deposit)).first()).toBeVisible();
-    await expect(customer.getByText("(7%)")).toHaveCount(0);
+    await expect(customer.getByText("(7 %)")).toHaveCount(0);
   });
 
   await step(customer, "Bước 3a: khách thanh toán cọc (link VNPay đúng số cọc), thanh toán giả thành công", async () => {
@@ -617,12 +617,12 @@ test("E2E-23 — Quản lý duyệt mức cọc lẻ 7,15 %: cùng số cọc, c
     expect((await getBooking(booking.bookingId)).status).toBe("PAID_ONLINE");
   }, pages);
 
-  await step(customer, "Bước 3b: khách mở chi tiết đơn (Tiền cọc đã trả 7.15%) và hủy khi còn hơn 24 giờ ⇒ hoàn 100 % = số cọc", async () => {
+  await step(customer, "Bước 3b: khách mở chi tiết đơn (Tiền cọc đã trả 7,15 %) và hủy khi còn hơn 24 giờ ⇒ hoàn 100 % = số cọc", async () => {
     await goTo(customer, "/bookings");
     await historyCard(customer, booking.bookingCode).getByRole("button", { name: "Xem chi tiết" }).click();
     // Modal dùng chung không có role="dialog": tìm theo tiêu đề và nội dung (dòng hoàn tiền chỉ có trong modal)
     await expect(customer.getByRole("heading", { name: "Chi tiết đặt sân" })).toBeVisible({ timeout: 15_000 });
-    await expect(customer.getByText("Tiền cọc đã trả (7.15%)")).toBeVisible();
+    await expect(customer.getByText("Tiền cọc đã trả (7,15 %)")).toBeVisible();
     await customer.getByRole("button", { name: "Hủy đặt sân" }).click();
     await expect(customer.getByRole("heading", { name: "Xác nhận hủy đặt sân" })).toBeVisible();
     await expect(customer.getByText("Tỷ lệ hoàn tiền")).toBeVisible({ timeout: 15_000 });

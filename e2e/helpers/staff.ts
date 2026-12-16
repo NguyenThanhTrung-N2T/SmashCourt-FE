@@ -170,10 +170,11 @@ export async function fillWalkIn(page: Page, slot: Slot, options: WalkInOptions)
   if (options.promotionCode) {
     await aside.getByRole("button", { name: new RegExp(options.promotionCode) }).click({ timeout: 15_000 });
     await expect(aside.getByText(/Tiết kiệm [\d.]+\s*đ/)).toBeVisible();
+    // Chọn mã xong FE tính lại tổng: chờ hết "Đang tính..." và dòng "Tổng thanh toán" có số rồi mới chụp chữ
+    // (FE chỉ hiện dòng này khi có giảm hạng hoặc khuyến mãi, nên chỉ chờ khi đã chọn mã)
+    await expect(aside.getByText("Đang tính...")).toHaveCount(0, { timeout: 15_000 });
+    await expect(aside).toContainText(/Tổng thanh toán[^\d]*[\d.]+\s*đ/, { timeout: 15_000 });
   }
-  // Chọn mã xong FE tính lại tổng: chờ hết "Đang tính..." và dòng "Tổng thanh toán" có số rồi mới chụp chữ
-  await expect(aside.getByText("Đang tính...")).toHaveCount(0, { timeout: 15_000 });
-  await expect(aside).toContainText(/Tổng thanh toán[^\d]*[\d.]+\s*đ/, { timeout: 15_000 });
   return {
     summary: await aside.innerText(),
     submit: async () => {

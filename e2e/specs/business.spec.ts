@@ -89,9 +89,10 @@ function todayStart(lead: number, latestStart = "21:30"): string | null {
   return toMinutes(start) < OPEN_MINUTES ? toHhmm(OPEN_MINUTES) : start;
 }
 
-/** Số tiền đầu tiên sau nhãn `label` trong khối chữ (dạng "1.234.000 đ", có thể có dấu trừ; bỏ qua phần ngoặc ngay sau nhãn như "(50%)") */
+/** Số tiền đầu tiên sau nhãn `label` trong khối chữ (dạng "1.234.000 đ", có thể có dấu trừ; bỏ qua phần ngoặc ngay sau nhãn như "(50%)").
+ *  Không phân biệt hoa thường: `innerText` trả chữ đã qua CSS `uppercase` (nhãn "Tổng thanh toán" của đặt tại quầy đọc ra "TỔNG THANH TOÁN") */
 function findAmount(text: string, label: string): number | null {
-  const match = new RegExp(`${label}(?:\\s*\\([^)]*\\))?[^\\d-]*-?\\s*([\\d.]+)\\s*[đ₫]`).exec(text);
+  const match = new RegExp(`${label}(?:\\s*\\([^)]*\\))?[^\\d-]*-?\\s*([\\d.]+)\\s*[đ₫]`, "i").exec(text);
   return match ? Number(match[1].replace(/\./g, "")) : null;
 }
 
@@ -430,7 +431,9 @@ test("E2E-16 — Hủy theo từng mốc chính sách: số hoàn khách thấy 
   // Đơn "2–24 giờ" đặt hôm nay ở mốc cách lúc chạy ≥ 3 giờ (vẫn ≥ 2 giờ lúc hủy vài phút sau)
   const midStart = todayStart(180, "21:00");
   test.skip(!midStart, "Cần slot hôm nay cách lúc chạy ≥ 3 giờ: chạy trước khoảng 18:00");
-  const customer = await actor("CUS-STD");
+  // Khách riêng: ba đơn đã trả cọc rồi hủy ở mốc 50 % và 0 % thành hai lần hủy muộn (BE đếm "đã trả, hoàn < 100 %"), làm khách bị
+  // RiskAdjusted nâng cọc; dùng CUS-STD thì mọi kịch bản sau trong lượt tính cọc sai (plan 6D-C Mục 11.3, T16)
+  const customer = await actor("CUS-REFUND");
   await fullLoad(customer, "/");
   const api = apiFor(customer.context());
   const slots = [
@@ -920,6 +923,8 @@ test("E2E-25 — Một ca làm của chi nhánh: bảng tóm tắt của nhân v
   const std = apiFor((await actor("CUS-STD")).context());
   const slv = apiFor((await actor("CUS-SLV")).context());
   const review = apiFor((await actor("CUS-REVIEW")).context());
+  // Đơn khách tự hủy có hoàn 50 % là hủy muộn trong lịch sử khách: giao cho khách riêng để CUS-STD còn sạch cho kịch bản sau (T16)
+  const refunder = apiFor((await actor("CUS-REFUND")).context());
   const run = loadRun();
 
   const s0 = await step(staff, "Chuẩn bị: ghi bảng tóm tắt S0 của chi nhánh A (API) và badge Duyệt cọc của Quản lý", async () => {
@@ -943,8 +948,8 @@ test("E2E-25 — Một ca làm của chi nhánh: bảng tóm tắt của nhân v
       payNow: false,
     });
     expect(walkIn.status).toBe("CONFIRMED");
-    const refunded = await paidBooking(std, at(4));
-    await cancelAsCustomer(std, refunded.bookingId);
+    const refunded = await paidBooking(refunder, at(4));
+    await cancelAsCustomer(refunder, refunded.bookingId);
     expect((await getBooking(refunded.bookingId)).status).toBe("CANCELLED_PENDING_REFUND");
     const done = await staffApi.post<{ id: string; bookingCode: string; finalTotal: number }>("/api/bookings/walk-in", {
       bookingDate: now.date,
@@ -997,7 +1002,7 @@ test("E2E-25 — Một ca làm của chi nhánh: bảng tóm tắt của nhân v
     for (const id of [made.pending.bookingId, made.walkIn.id, made.paidA.bookingId, made.paidB.bookingId, made.refunded.bookingId]) {
       expect(["CANCELLED", "CANCELLED_REFUNDED"]).toContain((await getBooking(id)).status);
     }
-    test.info().annotations.push({ type: "khách của ca", description: `${run.users["CUS-STD"].fullName}, ${run.users["CUS-SLV"].fullName}, ${run.users["CUS-REVIEW"].fullName}` });
+    test.info().annotations.push({ type: "khách của ca", description: `${run.users["CUS-STD"].fullName}, ${run.users["CUS-SLV"].fullName}, ${run.users["CUS-REVIEW"].fullName}, ${run.users["CUS-REFUND"].fullName}` });
   }, { screenshot: false });
 });
 

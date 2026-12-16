@@ -218,6 +218,7 @@ export interface BookingDto {
   depositAmount: number | null;
   remainingAmount: number | null;
   depositSource: DepositSource | null;
+  depositExplanation: string | null; // câu giải thích vì sao cọc cao hơn mức thường; null khi cọc không bị nâng theo rủi ro
   approvalExpiresAt: string | null;
   approvalReasonCode: string | null; // staff endpoints only; customer = null
   approvalReasons: string[] | null;  // staff endpoints only; customer = null
@@ -240,6 +241,7 @@ export interface OnlineBookingResponse {
   remainingAmount: number | null;
   depositSource: DepositSource | null;
   approvalExpiresAt: string | null;
+  depositExplanation: string | null; // như BookingDto.depositExplanation
 }
 
 export interface BookingScheduleItemDto {

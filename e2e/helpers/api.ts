@@ -175,6 +175,11 @@ export async function cancelAsStaff(api: BeApi, bookingId: string): Promise<void
   await api.post(`/api/bookings/${bookingId}/cancel`);
 }
 
+/** POST /api/bookings/{id}/complete-payment (nhân viên trở lên): thu phần còn lại của đơn đã chơi xong (`PENDING_PAYMENT`) ⇒ `COMPLETED` */
+export async function completePayment(api: BeApi, bookingId: string): Promise<void> {
+  await api.post(`/api/bookings/${bookingId}/complete-payment`);
+}
+
 /** POST /api/bookings/{id}/reject (Quản lý, chủ) */
 export async function rejectApproval(api: BeApi, bookingId: string, reason = "E2E: dọn đơn thử"): Promise<void> {
   await api.post(`/api/bookings/${bookingId}/reject`, { reason });
