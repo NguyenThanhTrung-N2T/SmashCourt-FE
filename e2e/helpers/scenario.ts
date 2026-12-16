@@ -4,6 +4,7 @@ import { expect, type Page, type Response } from "@playwright/test";
 import { cancelAsCustomer, createOnlineBooking, type BeApi, type CourtSlot, type OnlineBookingResult } from "./api";
 import type { SubmitResult, UiSlot } from "./booking-ui";
 import { getBooking, getPrimaryDecisions, query, type BookingRow, type DecisionRow } from "./db";
+import { goTo } from "./nav";
 import { loadRun } from "../setup/env";
 
 export const QUEUE_URL = { manager: "/manager/booking-approvals", owner: "/owner/booking-approvals" } as const;
@@ -71,6 +72,7 @@ export interface BookingDetail {
   depositSource: string | null;
   approvalExpiresAt: string | null;
   approvalReasonCode: string | null;
+  depositExplanation: string | null;
   cancelSource: string | null;
   cancelReason: string | null;
   cancelledByName: string | null;
@@ -113,6 +115,27 @@ export function queueRow(page: Page, bookingCode: string) {
 
 export function historyCard(page: Page, bookingCode: string) {
   return page.locator("div.rounded-xl.border-2", { hasText: bookingCode });
+}
+
+/** Khách mở hộp hủy của đơn trong Lịch sử; trả chữ của phần "Thông tin hoàn tiền" (chưa bấm hủy) */
+export async function openCancelDialog(page: Page, bookingCode: string): Promise<string> {
+  await goTo(page, "/bookings");
+  await historyCard(page, bookingCode).getByRole("button", { name: "Xem chi tiết" }).click();
+  const modal = page.getByRole("dialog", { name: "Chi tiết đặt sân" });
+  await expect(modal).toBeVisible({ timeout: 15_000 });
+  await modal.getByRole("button", { name: "Hủy đặt sân" }).click();
+  const confirm = page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" });
+  await expect(confirm.getByRole("heading", { name: "Thông tin hoàn tiền" })).toBeVisible({ timeout: 15_000 });
+  await expect(confirm.getByText("Đang tải chính sách hoàn tiền...")).toHaveCount(0, { timeout: 15_000 });
+  return confirm.locator("div.rounded-lg", { has: page.getByRole("heading", { name: "Thông tin hoàn tiền" }) }).innerText();
+}
+
+/** Khách bấm "Xác nhận hủy" ở hộp hủy đang mở */
+export async function confirmCustomerCancel(page: Page, bookingId: string): Promise<void> {
+  const response = waitForPost(page, `/api/me/bookings/${bookingId}/cancel`);
+  await page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" }).getByRole("button", { name: "Xác nhận hủy" }).click();
+  expect((await response).ok()).toBe(true);
+  await expect(page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" })).toBeHidden({ timeout: 15_000 });
 }
 
 /** Booking mới nhất của khách trong DB (đơn bị từ chối không trả `data`) */

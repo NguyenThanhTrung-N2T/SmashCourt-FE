@@ -111,12 +111,64 @@ export interface DepositRateInput extends Omit<RiskInput, "n" | "k"> {
  * Chỉ đúng khi nền trả `APPROVED`.
  */
 export function expectedDepositRate(input: DepositRateInput): number {
+  return expectedDepositAssessment(input)?.rate ?? Number(input.baseRate);
+}
+
+/** Số liệu giải thích kỳ vọng (`riskAssessment` của TADSS) cùng mức cọc; chỉ có khi bị nâng */
+export interface DepositAssessment extends RiskAssessment {
+  baseRate: number;
+  /** Số lần thiệt hại theo bộ đếm (không suy giảm): không đến + hủy muộn */
+  adverseCount: number;
+  /** Số đơn đã kết thúc theo bảng (`n`) */
+  settledCount: number;
+  /** Thời điểm sự kiện thiệt hại mới nhất trong danh sách gửi đi; null khi không có sự kiện */
+  lastAdverseAt: Date | null;
+}
+
+/**
+ * Như `expectedDepositRate` nhưng trả cả số liệu giải thích; null khi khách không vào `RiskAdjusted` (không có thiệt hại).
+ * `raised = false` thì TADSS giữ quyết định nền và không gửi `riskAssessment`.
+ */
+export function expectedDepositAssessment(input: DepositRateInput): DepositAssessment | null {
   const { n, k } = riskCounters(input.counts);
-  if (k === 0) return Number(input.baseRate);
-  if (!input.events) return expectedRiskRate({ ...input, n, k });
-  if (!input.requestedAt) throw new Error("E2E risk: có sự kiện thì cần requestedAt");
-  const weighted = weightedAdverse(input.counts, input.events, input.requestedAt, input.halfLifeDays ?? HALF_LIFE_DAYS);
-  return expectedRiskRate({ ...input, n, k: weighted });
+  if (k === 0) return null;
+  let weighted: number | string = k;
+  if (input.events) {
+    if (!input.requestedAt) throw new Error("E2E risk: có sự kiện thì cần requestedAt");
+    weighted = weightedAdverse(input.counts, input.events, input.requestedAt, input.halfLifeDays ?? HALF_LIFE_DAYS);
+  }
+  const assessment = expectedRiskAssessment({ ...input, n, k: weighted });
+  const lastLoss = (input.events ?? []).find((item) => LOSS_TYPES.has(item.type));
+  return { ...assessment, baseRate: Number(input.baseRate), adverseCount: k, settledCount: n, lastAdverseAt: lastLoss?.occurredAt ?? null };
+}
+
+/** Phần trăm như BE in trong câu giải thích: làm tròn 2 chữ số, bỏ số 0 thừa, dấu phẩy thập phân (0.7986 ⇒ "79,86", 0.5 ⇒ "50") */
+function explanationPercent(rate: number): string {
+  return String(Number((Math.round(rate * 10_000) / 100).toFixed(2))).replace(".", ",");
+}
+
+/** Ngày dd/MM/yyyy theo giờ Việt Nam (UTC+7) */
+function vnDateText(moment: Date): string {
+  const vn = new Date(moment.getTime() + 7 * 3_600_000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(vn.getUTCDate())}/${pad(vn.getUTCMonth() + 1)}/${vn.getUTCFullYear()}`;
+}
+
+/**
+ * Câu giải thích mức cọc kỳ vọng, viết lại ĐỘC LẬP theo quy tắc của `DepositExplanationComposer` (BE) từ số liệu kỳ vọng:
+ * null khi không có thiệt hại hoặc phần trăm in ra không cao hơn mức thường; "thêm hơn 50 lần" khi không về được mức thường.
+ */
+export function expectedDepositExplanation(assessment: DepositAssessment | null, rate: number): string | null {
+  if (!assessment || assessment.adverseCount < 1) return null;
+  if (Math.round(rate * 10_000) <= Math.round(assessment.baseRate * 10_000)) return null;
+  let sentence =
+    `Cọc ${explanationPercent(rate)} % (mức thường ${explanationPercent(assessment.baseRate)} %) ` +
+    `vì bạn có ${assessment.adverseCount} lần không đến hoặc hủy sát giờ`;
+  if (assessment.lastAdverseAt) sentence += `, gần nhất ngày ${vnDateText(assessment.lastAdverseAt)}`;
+  sentence += ".";
+  if (assessment.completionsToBase === null) return `${sentence} Đến chơi đầy đủ thêm hơn 50 lần nữa thì cọc về mức thường.`;
+  if (assessment.completionsToBase >= 1) return `${sentence} Đến chơi đầy đủ thêm ${assessment.completionsToBase} lần nữa thì cọc về mức thường.`;
+  return sentence;
 }
 
 /** Mức cọc kỳ vọng theo công thức thô (tỷ lệ 0…1, làm tròn 4 chữ số nửa lên); không áp định tuyến, xem `expectedDepositRate` */
