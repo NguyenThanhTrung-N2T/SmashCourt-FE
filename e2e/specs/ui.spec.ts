@@ -50,18 +50,24 @@ function failBody(code: string, message: string, errors: Record<string, string[]
   return JSON.stringify({ success: false, code, message, data: null, errors });
 }
 
-/** Chặn đúng một lần gửi duyệt của đơn: trả `status` + body sau `delayMs`; trả hàm đọc body FE đã gửi */
+/**
+ * Chặn đúng một lần gửi duyệt của đơn: trả `status` + body sau `delayMs`; trả hàm đọc body FE đã gửi.
+ * Không dùng `{ times: 1 }`: Playwright tự gỡ route ngay sau lần dùng, request FE gửi đúng lúc đó (GET tải lại hàng chờ)
+ * có thể bị giữ tới khi đóng trang. Route ở lại suốt test, các lần sau chuyển tiếp bằng `fallback`.
+ */
 async function stubApproveOnce(page: Page, bookingId: string, status: number, body: string, delayMs = 0): Promise<() => unknown> {
   let sent: unknown = null;
-  await page.route(
-    approvePath(bookingId),
-    async (route: Route) => {
-      sent = route.request().postDataJSON();
-      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
-      await route.fulfill({ status, contentType: "application/json; charset=utf-8", body });
-    },
-    { times: 1 },
-  );
+  let used = false;
+  await page.route(approvePath(bookingId), async (route: Route) => {
+    if (used) {
+      await route.fallback();
+      return;
+    }
+    used = true;
+    sent = route.request().postDataJSON();
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await route.fulfill({ status, contentType: "application/json; charset=utf-8", body });
+  });
   return () => sent;
 }
 
