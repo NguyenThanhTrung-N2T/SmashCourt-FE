@@ -11,8 +11,8 @@ import type {
   AuthApiSuccess,
 } from "@/src/shared/types/api.types";
 
-const GENERIC_CLIENT_ERROR_MESSAGE = "Yeu cau khong hop le. Vui long thu lai.";
-const GENERIC_SERVER_ERROR_MESSAGE = "Da xay ra loi he thong, vui long thu lai sau.";
+const GENERIC_CLIENT_ERROR_MESSAGE = "Yêu cầu không hợp lệ. Vui lòng thử lại.";
+const GENERIC_SERVER_ERROR_MESSAGE = "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau.";
 
 /**
  * Safely parse JSON response
@@ -208,7 +208,7 @@ export function requireData<T>(
 export function withResponseMeta<T extends object>(
   response: AuthApiSuccess<T>,
 ): T & { message?: string; code?: string } {
-  const data = requireData(response, "Phan hoi API khong hop le. Vui long thu lai.");
+  const data = requireData(response, "Không nhận được dữ liệu từ hệ thống. Vui lòng thử lại.");
 
   return {
     ...data,

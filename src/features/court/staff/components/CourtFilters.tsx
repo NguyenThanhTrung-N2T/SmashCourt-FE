@@ -133,7 +133,7 @@ export function CourtFilters({
                         ? "bg-surface-1 text-foreground shadow-sm"
                         : "text-muted hover:text-foreground"
                         }`}
-                    aria-label="Card view"
+                    aria-label="Xem dạng thẻ"
                 >
                     <SquaresFour className="h-4 w-4" />
                     <span className="hidden sm:inline">Thẻ</span>
@@ -146,10 +146,10 @@ export function CourtFilters({
                         ? "bg-surface-1 text-foreground shadow-sm"
                         : "text-muted hover:text-foreground"
                         }`}
-                    aria-label="Timeline view"
+                    aria-label="Xem dạng dòng thời gian"
                 >
                     <Rows className="h-4 w-4" />
-                    <span className="hidden sm:inline">Timeline</span>
+                    <span className="hidden sm:inline">Dòng thời gian</span>
                 </button>
             </div>
         </div>

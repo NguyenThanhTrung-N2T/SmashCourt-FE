@@ -131,6 +131,12 @@ export function ApproveBookingDialog({
             setGeneralError("Bạn không có quyền xử lý đơn của chi nhánh này.");
             break;
 
+          case "NOT_FOUND":
+            showToast("warning", "Không tìm thấy đơn đặt sân, đơn có thể đã bị xóa. Danh sách chờ duyệt đã được tải lại.");
+            onNeedReload();
+            handleClose();
+            break;
+
           case "BOOKING_NOT_PENDING_APPROVAL":
             showToast("warning", "Đơn không còn ở trạng thái chờ duyệt.");
             onNeedReload();

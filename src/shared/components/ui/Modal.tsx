@@ -86,7 +86,7 @@ export function Modal({
             <button
               onClick={onClose}
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/20 text-white transition-all hover:bg-white/30 active:scale-95"
-              aria-label="Close modal"
+              aria-label="Đóng"
             >
               <X className="h-4 w-4" />
             </button>

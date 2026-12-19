@@ -39,10 +39,10 @@ export function PromotionTab({ filter }: PromotionTabProps) {
                     sub="Lượt áp dụng mã"
                 />
                 <ReportStatsCard
-                    label="Loyalty Point"
+                    label="Giảm TB mỗi lượt"
                     value={formatCurrency(data.averageDiscountPerUsage)}
                     icon={Percent}
-                    sub="Điểm thưởng trung bình"
+                    sub="Tiền giảm trung bình mỗi lượt dùng mã"
                 />
                 <ReportStatsCard
                     label="Tỷ lệ chuyển đổi"
