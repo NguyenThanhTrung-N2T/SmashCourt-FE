@@ -14,9 +14,9 @@ export function bookingDrawer(page: Page): Locator {
   return page.locator("div.fixed.right-0", { has: page.getByText("Chi tiết đơn", { exact: true }) });
 }
 
-/** Mở chi tiết đơn bằng đường dẫn `?bookingId=` (FE mở ngăn chi tiết khi tải trang) */
-export async function openStaffBooking(page: Page, bookingId: string, bookingCode: string): Promise<Locator> {
-  await fullLoad(page, `${STAFF_BOOKINGS}?bookingId=${bookingId}`);
+/** Mở chi tiết đơn bằng đường dẫn `?bookingId=` (FE mở ngăn chi tiết khi tải trang); Quản lý dùng cùng màn ở `/manager/bookings` */
+export async function openStaffBooking(page: Page, bookingId: string, bookingCode: string, basePath = STAFF_BOOKINGS): Promise<Locator> {
+  await fullLoad(page, `${basePath}?bookingId=${bookingId}`);
   const drawer = bookingDrawer(page);
   await expect(drawer.getByRole("heading", { name: bookingCode })).toBeVisible({ timeout: 30_000 });
   return drawer;

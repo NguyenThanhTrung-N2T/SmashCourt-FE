@@ -60,12 +60,14 @@ export interface BookingRow extends QueryResultRow {
   approval_resolved_by: string | null;
   tadss_outcome_reported_at: Date | null;
   cancel_refund_percent: string | null;
+  /** Câu giải thích mức cọc bị nâng theo rủi ro (BE soạn từ `riskAssessment`); null khi không bị nâng */
+  deposit_explanation: string | null;
 }
 
 export async function getBooking(idOrCode: string): Promise<BookingRow> {
   const rows = await query<BookingRow>(
     `select id, booking_code, status, source, cancelled_at, cancel_reason, cancel_source, tadss_decision_id, approval_expires_at, approval_result,
-            approval_resolved_by, tadss_outcome_reported_at, cancel_refund_percent
+            approval_resolved_by, tadss_outcome_reported_at, cancel_refund_percent, deposit_explanation
        from bookings where id::text = $1 or booking_code = $1`,
     [idOrCode],
   );
@@ -166,6 +168,7 @@ export interface DecisionRow extends QueryResultRow {
   reservation_id: string;
   role: string;
   status: string;
+  strategy_name: string;
   strategy_version: string | null;
   deposit_rate: string | null;
   deposit_amount: string | null;
@@ -177,7 +180,7 @@ export interface DecisionRow extends QueryResultRow {
   correlation_id: string | null;
 }
 
-const DECISION_COLUMNS = `decision_id, reservation_id, role, status, strategy_version, deposit_rate, deposit_amount, reason_code, execution_type,
+const DECISION_COLUMNS = `decision_id, reservation_id, role, status, strategy_name, strategy_version, deposit_rate, deposit_amount, reason_code, execution_type,
             fallback_used, approval_expires_at, idempotency_key, correlation_id`;
 
 export async function getDecision(decisionId: string): Promise<DecisionRow> {
@@ -193,6 +196,20 @@ export async function getDecision(decisionId: string): Promise<DecisionRow> {
 export async function getPrimaryDecisions(bookingId: string): Promise<DecisionRow[]> {
   return queryTadss<DecisionRow>(
     `select ${DECISION_COLUMNS} from tadss.decision_executions where reservation_id = $1 and role = 'PRIMARY' order by created_at`,
+    [bookingId],
+  );
+}
+
+/** Quyết định kèm request / response đã lưu (JSON của contract v3) — nhóm R đối chiếu sự kiện lịch sử và `riskAssessment` */
+export interface DecisionWithPayload extends DecisionRow {
+  request_payload: Record<string, unknown>;
+  response_payload: Record<string, unknown>;
+}
+
+/** Mọi dòng quyết định (PRIMARY và SHADOW) của booking, cũ trước */
+export async function getDecisionsWithPayload(bookingId: string): Promise<DecisionWithPayload[]> {
+  return queryTadss<DecisionWithPayload>(
+    `select ${DECISION_COLUMNS}, request_payload, response_payload from tadss.decision_executions where reservation_id = $1 order by created_at`,
     [bookingId],
   );
 }

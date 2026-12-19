@@ -197,7 +197,7 @@ export function LoyaltyTierDetailPanel({
                         disabled={!isDirty || saving}
                         leftIcon={<ArrowCounterClockwise className="h-4 w-4" />}
                     >
-                        Reset
+                        Hoàn tác
                     </Button>
 
                     <Button

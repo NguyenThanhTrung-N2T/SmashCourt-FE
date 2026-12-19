@@ -104,7 +104,7 @@ export function isSessionEndedError(error: unknown): boolean {
  */
 export function buildExpiredSessionError(): AuthApiError {
   return new AuthApiError(
-    "Phien dang nhap da het han, vui long dang nhap lai.",
+    "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.",
     {
       status: 401,
       payload: null,

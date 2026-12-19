@@ -13,7 +13,20 @@ import { countDecisions, getBooking, getInvoice, getOutcomes, getPayments, getRe
 import { closedSc6Window, expectOutcome, loadGroup } from "../helpers/group";
 import { fullLoad, goTo } from "../helpers/nav";
 import { runSc6 } from "../helpers/sc6";
-import { created, historyCard, kDec, num, queueRow, slotOn, waitForPost, QUEUE_URL, type BookingDetail, type Slot } from "../helpers/scenario";
+import {
+  confirmCustomerCancel,
+  created,
+  historyCard,
+  kDec,
+  num,
+  openCancelDialog,
+  queueRow,
+  slotOn,
+  waitForPost,
+  QUEUE_URL,
+  type BookingDetail,
+  type Slot,
+} from "../helpers/scenario";
 import {
   addService,
   bookingDrawer,
@@ -33,7 +46,7 @@ import {
   summaryValue,
   waitForCheckInWindow,
 } from "../helpers/staff";
-import { expectedRate, moneyText, nextSlotStart, roundVnd, toHhmm, toMinutes, vnDate, vnd, vnInstant } from "../helpers/slots";
+import { depositPercentText, expectedRate, moneyText, nextSlotStart, roundVnd, toHhmm, toMinutes, vnDate, vnd, vnInstant } from "../helpers/slots";
 import { step } from "../helpers/step";
 import { expectToast } from "../helpers/toasts";
 import { payFake, sendIpn, signedResult } from "../helpers/vnpay";
@@ -135,26 +148,6 @@ async function badgeCount(page: Page): Promise<number> {
   const text = (await page.locator(`a[href="${QUEUE_URL.manager}"]`).first().innerText()).trim();
   const match = /(\d+)\+?$/.exec(text);
   return match ? Number(match[1]) : 0;
-}
-
-/** Khách mở hộp hủy của đơn trong Lịch sử; trả chữ của phần "Thông tin hoàn tiền" (chưa bấm hủy) */
-async function openCancelDialog(page: Page, bookingCode: string): Promise<string> {
-  await goTo(page, "/bookings");
-  await historyCard(page, bookingCode).getByRole("button", { name: "Xem chi tiết" }).click();
-  const modal = page.getByRole("dialog", { name: "Chi tiết đặt sân" });
-  await expect(modal).toBeVisible({ timeout: 15_000 });
-  await modal.getByRole("button", { name: "Hủy đặt sân" }).click();
-  const confirm = page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" });
-  await expect(confirm.getByRole("heading", { name: "Thông tin hoàn tiền" })).toBeVisible({ timeout: 15_000 });
-  await expect(confirm.getByText("Đang tải chính sách hoàn tiền...")).toHaveCount(0, { timeout: 15_000 });
-  return confirm.locator("div.rounded-lg", { has: page.getByRole("heading", { name: "Thông tin hoàn tiền" }) }).innerText();
-}
-
-async function confirmCustomerCancel(page: Page, bookingId: string): Promise<void> {
-  const response = waitForPost(page, `/api/me/bookings/${bookingId}/cancel`);
-  await page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" }).getByRole("button", { name: "Xác nhận hủy" }).click();
-  expect((await response).ok()).toBe(true);
-  await expect(page.getByRole("dialog", { name: "Xác nhận hủy đặt sân" })).toBeHidden({ timeout: 15_000 });
 }
 
 // ===== E2E-09 =====
@@ -296,7 +289,7 @@ test("E2E-15 — Trọn một buổi chơi có giảm hạng, khuyến mãi và 
     expect((await getBooking(booking.bookingId)).status).toBe("PAID_ONLINE");
     expect((await getInvoice(booking.bookingId)).payment_status).toBe("PARTIALLY_PAID");
     await fullLoad(customer, `/bookings/result?bookingId=${booking.bookingId}`);
-    await expect(customer.getByText(`Tiền cọc (${Math.round(rate * 100)}%)`).first()).toBeVisible({ timeout: 30_000 });
+    await expect(customer.getByText(`Tiền cọc (${depositPercentText(rate)})`).first()).toBeVisible({ timeout: 30_000 });
     await expect(customer.getByText(moneyText(deposit)).first()).toBeVisible();
     await expect(customer.getByText(moneyText(booking.finalTotal - deposit)).first()).toBeVisible();
   });

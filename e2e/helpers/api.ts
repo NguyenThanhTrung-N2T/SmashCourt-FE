@@ -154,6 +154,8 @@ export interface OnlineBookingResult {
   remainingAmount: number | null;
   depositSource: string | null;
   approvalExpiresAt: string | null;
+  /** Câu giải thích mức cọc bị nâng theo rủi ro; null khi không bị nâng */
+  depositExplanation: string | null;
 }
 
 /** POST /api/bookings/online (khách; chi nhánh suy ra từ sân). `date` dạng yyyy-MM-dd theo giờ VN */

@@ -141,7 +141,7 @@ export function AvatarUploader({
         accept="image/jpeg,image/png,image/webp,image/gif"
         className="sr-only"
         onChange={handleInputChange}
-        aria-label="Upload avatar"
+        aria-label="Tải ảnh đại diện"
       />
 
       {/* Error Tooltip */}

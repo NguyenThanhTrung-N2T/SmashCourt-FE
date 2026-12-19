@@ -10,7 +10,7 @@ import bcrypt from "bcryptjs";
 import type { PoolClient } from "pg";
 import { transaction } from "../helpers/db";
 import { roundVnd } from "../helpers/slots";
-import { CUSTOMER_ALIASES, saveRun, type Alias, type CustomerAlias, type RunBranch, type RunState, type RunUser, type StaffAlias } from "./env";
+import { CUSTOMER_ALIASES, loadRun, saveRun, type Alias, type CustomerAlias, type RunBranch, type RunState, type RunUser, type StaffAlias } from "./env";
 import { SEED_COURT_FEE, SEED_DEPOSIT_AMOUNT, SEED_HISTORY, type PastBooking } from "./history";
 
 /** Cùng hệ số với `PasswordHelper.BcryptWorkFactor` của BE */
@@ -294,6 +294,16 @@ async function insertPastBooking(
       [payment.id, refundAmount, refundPercent, processedBy, booking.cancelled_at],
     );
   }
+}
+
+/**
+ * Thêm một đơn đã kết thúc vào lịch sử khách GIỮA lượt (E2E-33: chơi đủ thêm một lần mà không phải chờ giờ chơi thật để check-in),
+ * cùng cách dựng và cùng sân lịch sử như lúc seed. Chỉ dùng cho khách thử của lượt đang chạy.
+ */
+export async function addPastBooking(customerId: string, past: PastBooking): Promise<void> {
+  const run = loadRun();
+  if (!Object.values(run.users).some((user) => user.id === customerId)) throw new Error("E2E: chỉ thêm lịch sử cho khách thử của lượt");
+  await transaction((client) => insertPastBooking(client, customerId, run.branches.B.id, run.branches.B.standardCourtIds[4], past, run.users["OWNER-1"].id));
 }
 
 export async function seed(): Promise<RunState> {

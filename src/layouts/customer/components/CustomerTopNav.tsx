@@ -47,7 +47,7 @@ export default function CustomerTopNav({
   return (
     <nav
       role="navigation"
-      aria-label="Main navigation"
+      aria-label="Menu chính"
       className="bg-surface-1/80 backdrop-blur-md sticky top-0 z-40 border-b border-border/50 shadow-sm"
     >
       {/* Main Navigation Row */}

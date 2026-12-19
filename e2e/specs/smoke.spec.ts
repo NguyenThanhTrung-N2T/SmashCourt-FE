@@ -35,7 +35,7 @@ import {
   type BookingDetail,
   type Slot,
 } from "../helpers/scenario";
-import { expectedRate, moneyText, parseBeDate, roundVnd, toHhmm, vnDate, vnInstant, vnMinutesNow } from "../helpers/slots";
+import { depositPercentText, expectedRate, moneyText, parseBeDate, roundVnd, toHhmm, vnDate, vnInstant, vnMinutesNow } from "../helpers/slots";
 import { step } from "../helpers/step";
 import { expectToast } from "../helpers/toasts";
 import { payFake } from "../helpers/vnpay";
@@ -79,7 +79,7 @@ test("E2E-01 @smoke — Khách đặt sân, hệ thống tự chọn mức cọc
     expect(data.approvalExpiresAt).toBeNull();
     expect(summary, "màn xác nhận có tổng tiền F").toMatch(moneyText(data.finalTotal));
     await page.waitForURL(/\/bookings\/result/);
-    await expect(page.getByText(`Tiền cọc (${Math.round(rate * 100)}%)`)).toBeVisible();
+    await expect(page.getByText(`Tiền cọc (${depositPercentText(rate)})`)).toBeVisible();
     await expect(page.getByText(moneyText(deposit)).first()).toBeVisible();
     await expect(page.getByText("Phần còn lại thu tại quầy")).toBeVisible();
     await expect(page.getByText(moneyText(data.finalTotal - deposit)).first()).toBeVisible();

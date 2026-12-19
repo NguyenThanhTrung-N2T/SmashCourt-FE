@@ -132,7 +132,7 @@ export default function MobileNav({
       className="fixed inset-0 z-50 md:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Mobile menu"
+      aria-label="Menu trên điện thoại"
     >
       {/* Overlay */}
       <div

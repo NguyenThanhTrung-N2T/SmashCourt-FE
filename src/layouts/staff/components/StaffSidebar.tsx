@@ -90,14 +90,14 @@ export default function StaffSidebar({
         <div className="flex flex-col gap-6">
           <div>
             <p className="px-6 text-[9px] font-extrabold text-muted mb-2 uppercase tracking-[0.12em]">
-              List
+              Quản lý
             </p>
             {renderNavLinks(menuItems)}
           </div>
 
           <div>
             <p className="px-6 text-[9px] font-extrabold text-muted mb-2 uppercase tracking-[0.12em]">
-              General
+              Hệ thống
             </p>
             {renderNavLinks(sysItems)}
             <nav className="space-y-0.5">

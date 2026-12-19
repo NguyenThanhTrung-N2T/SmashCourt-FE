@@ -4,11 +4,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   eventWeight,
+  expectedDepositAssessment,
+  expectedDepositExplanation,
   expectedDepositRate,
   expectedRiskAssessment,
   expectedRiskRate,
   leadDaysBetween,
   weightedAdverse,
+  type DepositAssessment,
   type RiskParams,
   type RiskTable,
 } from "@/e2e/helpers/risk";
@@ -329,6 +332,122 @@ describe("expectedDepositRate — k suy giảm theo thời gian, khớp ca `time
         leadDays: Math.floor(item.reservation.leadMinutes / DAY),
       });
       assert.equal(actual, Number(item.expected.rate), item.id);
+    }
+  });
+});
+
+describe("expectedDepositAssessment — số liệu giải thích kỳ vọng (riskAssessment)", () => {
+  const counts = (partial: Partial<HistoryCounts>): HistoryCounts => ({ completed: 0, noShow: 0, cancelled: 0, lateCancelled: 0, paymentExpired: 0, ...partial });
+  const requestedAt = new Date("2026-12-15T03:00:00Z");
+  const DAY_MS = 86_400_000;
+
+  it("khách không có thiệt hại ⇒ null (không vào RiskAdjusted)", () => {
+    assert.equal(expectedDepositAssessment({ baseRate: 0.5, counts: counts({ completed: 2, cancelled: 3 }), leadDays: 3 }), null);
+  });
+
+  it("P1 không sự kiện: mức, số lần thiệt hại, số đơn đã kết thúc, thêm 4 lần; không có ngày", () => {
+    assert.deepEqual(expectedDepositAssessment({ baseRate: 0.5, counts: counts({ noShow: 1 }), leadDays: 3 }), {
+      rate: 0.7986,
+      raised: true,
+      completionsToBase: 4,
+      baseRate: 0.5,
+      adverseCount: 1,
+      settledCount: 1,
+      lastAdverseAt: null,
+    });
+  });
+
+  it("có sự kiện: adverseCount theo bộ đếm (không suy giảm), lastAdverseAt là thiệt hại mới nhất trong danh sách", () => {
+    const late = new Date(requestedAt.getTime() - 10 * DAY_MS);
+    const events: HistoryEvent[] = [
+      { type: "COMPLETED", occurredAt: new Date(requestedAt.getTime() - 2 * DAY_MS) },
+      { type: "LATE_CANCELLED", occurredAt: late },
+      { type: "NO_SHOW", occurredAt: new Date(requestedAt.getTime() - 90 * DAY_MS) },
+    ];
+    const assessment = expectedDepositAssessment({ baseRate: 0.5, counts: counts({ completed: 1, noShow: 1, lateCancelled: 1 }), events, requestedAt, leadDays: 2 });
+    assert.equal(assessment?.adverseCount, 2);
+    assert.equal(assessment?.settledCount, 3);
+    assert.equal(assessment?.lastAdverseAt?.getTime(), late.getTime());
+    assert.equal(assessment?.rate, expectedDepositRate({ baseRate: 0.5, counts: counts({ completed: 1, noShow: 1, lateCancelled: 1 }), events, requestedAt, leadDays: 2 }));
+  });
+
+  it("khách quen lỡ một lần (P2) ⇒ có thiệt hại nhưng không bị nâng", () => {
+    const assessment = expectedDepositAssessment({ baseRate: 0.5, counts: counts({ completed: 30, noShow: 1 }), leadDays: 3 });
+    assert.deepEqual([assessment?.raised, assessment?.rate, assessment?.completionsToBase], [false, 0.5, 0]);
+  });
+});
+
+describe("expectedDepositExplanation — cùng câu với DepositExplanationComposer của BE (ca của DepositExplanationComposerTests)", () => {
+  const risk = (partial: Partial<DepositAssessment> = {}): DepositAssessment => ({
+    rate: 0.8,
+    raised: true,
+    completionsToBase: 4,
+    baseRate: 0.5,
+    adverseCount: 1,
+    settledCount: 1,
+    lastAdverseAt: new Date("2026-11-03T09:00:00+07:00"),
+    ...partial,
+  });
+
+  it("câu đầy đủ", () => {
+    assert.equal(
+      expectedDepositExplanation(risk(), 0.8),
+      "Cọc 80 % (mức thường 50 %) vì bạn có 1 lần không đến hoặc hủy sát giờ, gần nhất ngày 03/11/2026. Đến chơi đầy đủ thêm 4 lần nữa thì cọc về mức thường.",
+    );
+  });
+
+  it("số lần thiệt hại, số lần còn lại (null ⇒ hơn 50 lần, 0 ⇒ không có câu sau), không có ngày", () => {
+    assert.match(expectedDepositExplanation(risk({ adverseCount: 7 }), 0.8) ?? "", /7 lần không đến hoặc hủy sát giờ/);
+    assert.match(expectedDepositExplanation(risk({ completionsToBase: 1 }), 0.8) ?? "", /thêm 1 lần nữa thì cọc về mức thường\.$/);
+    assert.match(expectedDepositExplanation(risk({ completionsToBase: 50 }), 0.8) ?? "", /thêm 50 lần nữa thì cọc về mức thường\.$/);
+    assert.match(expectedDepositExplanation(risk({ completionsToBase: null }), 0.8) ?? "", /thêm hơn 50 lần nữa thì cọc về mức thường\.$/);
+    assert.equal(
+      expectedDepositExplanation(risk({ completionsToBase: 0 }), 0.8),
+      "Cọc 80 % (mức thường 50 %) vì bạn có 1 lần không đến hoặc hủy sát giờ, gần nhất ngày 03/11/2026.",
+    );
+    assert.equal(
+      expectedDepositExplanation(risk({ lastAdverseAt: null }), 0.8),
+      "Cọc 80 % (mức thường 50 %) vì bạn có 1 lần không đến hoặc hủy sát giờ. Đến chơi đầy đủ thêm 4 lần nữa thì cọc về mức thường.",
+    );
+  });
+
+  it("ngày theo giờ Việt Nam", () => {
+    const cases: Array<[string, string]> = [
+      ["2026-11-03T23:30:00+07:00", "03/11/2026"],
+      ["2026-11-03T16:30:00+00:00", "03/11/2026"],
+      ["2026-11-04T00:30:00+07:00", "04/11/2026"],
+      ["2026-11-03T17:30:00+00:00", "04/11/2026"],
+      ["2026-11-03T00:00:00+07:00", "03/11/2026"],
+      ["2026-11-02T17:00:00+00:00", "03/11/2026"],
+      ["2026-12-31T20:00:00-05:00", "01/01/2027"],
+      ["2026-02-05T09:00:00+07:00", "05/02/2026"],
+    ];
+    for (const [moment, date] of cases) {
+      assert.match(expectedDepositExplanation(risk({ lastAdverseAt: new Date(moment) }), 0.8) ?? "", new RegExp(`gần nhất ngày ${date}\\.`), moment);
+    }
+  });
+
+  it("phần trăm: tối đa hai số lẻ, dấu phẩy, bỏ số 0 thừa", () => {
+    const cases: Array<[number, number, string]> = [
+      [0.8, 0.5, "Cọc 80 % (mức thường 50 %)"],
+      [0.5333, 0.3, "Cọc 53,33 % (mức thường 30 %)"],
+      [0.5335, 0.3, "Cọc 53,35 % (mức thường 30 %)"],
+      [0.7, 0.35, "Cọc 70 % (mức thường 35 %)"],
+      [0.75, 0.3333, "Cọc 75 % (mức thường 33,33 %)"],
+      [1, 0.5, "Cọc 100 % (mức thường 50 %)"],
+      [0.505, 0.5, "Cọc 50,5 % (mức thường 50 %)"],
+      [0.7986, 0.5, "Cọc 79,86 % (mức thường 50 %)"],
+    ];
+    for (const [rate, baseRate, prefix] of cases) {
+      assert.ok((expectedDepositExplanation(risk({ baseRate }), rate) ?? "").startsWith(`${prefix} vì`), `${rate} / ${baseRate}`);
+    }
+  });
+
+  it("không có gì để giải thích ⇒ null: không đánh giá, không thiệt hại, cọc không cao hơn mức thường (sau làm tròn)", () => {
+    assert.equal(expectedDepositExplanation(null, 0.8), null);
+    assert.equal(expectedDepositExplanation(risk({ adverseCount: 0 }), 0.8), null);
+    for (const [rate, baseRate] of [[0.5, 0.5], [0.4, 0.5], [0.3, 1], [0.50004, 0.5]]) {
+      assert.equal(expectedDepositExplanation(risk({ baseRate }), rate), null, `${rate} / ${baseRate}`);
     }
   });
 });

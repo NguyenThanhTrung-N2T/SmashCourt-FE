@@ -32,9 +32,10 @@ let refreshPromise: Promise<string> | null = null;
  */
 function assertApiBaseUrl(): void {
   if (!API_BASE_URL) {
-    throw new Error(
-      "Missing NEXT_PUBLIC_API_BASE_URL. Vui long dat no trong moi truong cua ban.",
-    );
+    // Người dùng chỉ thấy câu chung; tên biến cấu hình nằm ở cause để lập trình viên dò lỗi
+    throw new Error("Hệ thống đang tạm gián đoạn. Vui lòng thử lại sau.", {
+      cause: "Thiếu biến môi trường NEXT_PUBLIC_API_BASE_URL",
+    });
   }
 }
 

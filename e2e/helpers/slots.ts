@@ -42,6 +42,15 @@ export function isTadssPeak(date: string, start: string): boolean {
   return minutes >= from && minutes < 21 * 60;
 }
 
+/** Ngày thường (thứ Hai–Sáu) đầu tiên cách hôm nay (giờ VN) ít nhất `minDays` ngày: ngày có cả giờ cao điểm lẫn giờ thấp điểm */
+export function vnWeekdayDate(minDays: number, now = new Date()): string {
+  for (let days = minDays; ; days++) {
+    const date = vnDate(days, now);
+    const day = weekday(date);
+    if (day !== 0 && day !== 6) return date;
+  }
+}
+
 export type Tier = "STANDARD" | "SILVER";
 
 const TIER_RATE: Record<Tier, number> = { STANDARD: 0.5, SILVER: 0.4 };
@@ -63,6 +72,12 @@ export function roundVnd(amount: number): number {
 /** Số tiền như FE hiển thị (vi-VN, không ký hiệu), ví dụ 140000 ⇒ "140.000" */
 export function vnd(amount: number): string {
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(amount);
+}
+
+/** Nhãn phần trăm cọc như FE hiển thị (dấu phẩy thập phân, cách trước %): 0.5 → "50 %", 0.7986 → "79,86 %"; tính độc lập với mã FE */
+export function depositPercentText(rate: number): string {
+  const percent = Math.round(rate * 10000) / 100;
+  return `${String(Number(percent.toFixed(2))).replace(".", ",")} %`;
 }
 
 /** Số tiền như FE hiển thị kèm ký hiệu, dạng biểu thức chính quy: "140.000 ₫" (`formatCurrency`) hoặc "140.000 đ" (màn đặt sân); khoảng trắng có thể là NBSP */
