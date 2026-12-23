@@ -166,7 +166,7 @@ test("E2E-01 biến thể V1–V3 @smoke — Thanh toán hỏng: thanh toán l�
   );
 
   await step(page, "V1: VNPay báo khách hủy giao dịch ⇒ trang thất bại có Thanh toán lại và Hủy đơn; đơn vẫn chờ thanh toán", async () => {
-    const ipnAt = new Date();
+    const deadline = (await getInvoice(first.bookingId)).expires_at?.getTime();
     const ipn = await payFake(first.bookingId, "24", page);
     expect(ipn.rspCode).toBe("00");
     await expect(page.getByRole("heading", { name: "Bạn đã hủy giao dịch" })).toBeVisible();
@@ -175,12 +175,12 @@ test("E2E-01 biến thể V1–V3 @smoke — Thanh toán hỏng: thanh toán l�
     const row = await getBooking(first.bookingId);
     const invoice = await getInvoice(first.bookingId);
     expect(row.status).toBe("PENDING");
-    expect((await getPayments(first.bookingId)).map((p) => p.status)).toEqual(["FAILED"]);
-    expect(invoice.expires_at, "hạn trả cọc còn tối đa 5 phút ân hạn").not.toBeNull();
-    expect(invoice.expires_at?.getTime() ?? 0).toBeLessThanOrEqual(ipnAt.getTime() + 5 * 60_000 + 5_000);
+    expect((await getPayments(first.bookingId)).map((p) => p.status)).toEqual(["PENDING"]);
+    expect(invoice.expires_at, "đơn chờ trả cọc phải có hạn").not.toBeNull();
+    expect(invoice.expires_at?.getTime(), "hạn không đổi khi khách hủy ở VNPay").toBe(deadline);
   });
 
-  await step(page, "V2: bấm Thanh toán lại ⇒ link mới đúng số cọc; thanh toán giả thành công ⇒ đơn đã trả cọc", async () => {
+  await step(page, "V2: bấm Thanh toán lại ⇒ đưa lại link đúng số cọc; thanh toán giả thành công ⇒ đơn đã trả cọc", async () => {
     const paymentUrl = await interceptVnPay(page);
     const retry = waitForPost(page, `/api/me/bookings/${first.bookingId}/retry-payment`);
     await page.getByRole("button", { name: "Thanh toán lại" }).click();
@@ -191,7 +191,7 @@ test("E2E-01 biến thể V1–V3 @smoke — Thanh toán hỏng: thanh toán l�
     await payFake(first.bookingId, "00", page);
     await expect(page.getByRole("heading", { name: "Thanh toán thành công!" })).toBeVisible();
     expect((await getBooking(first.bookingId)).status).toBe("PAID_ONLINE");
-    expect((await getPayments(first.bookingId)).map((p) => p.status).sort()).toEqual(["FAILED", "SUCCESS"]);
+    expect((await getPayments(first.bookingId)).map((p) => p.status)).toEqual(["SUCCESS"]);
   });
 
   const second = await step(

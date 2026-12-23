@@ -581,7 +581,7 @@ test("E2E-17 — Hai khách tranh một khung giờ: chỉ một đơn giữ slo
 
 // ===== E2E-18 =====
 
-test("E2E-18 — Thanh toán hỏng rồi thanh toán lại: link mới, hạn giữ chỗ đúng, link cũ không tạo thêm khoản thu", async ({ actor }) => {
+test("E2E-18 — Hủy ở VNPay rồi thanh toán lại: vẫn đúng link cũ, hạn giữ chỗ không đổi, chỉ một khoản thu", async ({ actor }) => {
   loadGroup(GROUP);
   const slot = farA(1, "18:00", "19:00");
   const customer = await actor("CUS-STD");
@@ -595,54 +595,42 @@ test("E2E-18 — Thanh toán hỏng rồi thanh toán lại: link mới, hạn g
     await expect(customer.getByRole("button", { name: "Thanh toán cọc ngay" })).toBeVisible({ timeout: 30_000 });
     return data;
   }, { screenshot: false });
-  const link1 = await step(customer, "Bước 1: bấm Thanh toán cọc ngay; VNPay báo khách hủy (mã 24) ⇒ trang Bạn đã hủy giao dịch, đơn vẫn chờ, hạn rút về min(hạn, bây giờ + 5 phút)", async () => {
+  const link1 = await step(customer, "Bước 1: bấm Thanh toán cọc ngay; VNPay báo khách hủy (mã 24) ⇒ trang Bạn đã hủy giao dịch, đơn vẫn chờ, giao dịch và hạn giữ nguyên", async () => {
     const paymentUrl = await interceptVnPay(customer);
     await customer.getByRole("button", { name: "Thanh toán cọc ngay" }).click();
     await expect.poll(paymentUrl, { message: "FE chuyển sang VNPay" }).not.toBeNull();
     const url = paymentUrl() ?? "";
-    // Đơn đặt qua API nên FE không có link lưu sẵn: nút gọi retry-payment, hạn có thể kéo dài (P6-02) ⇒ lấy hạn lúc cấp link 1
+    // Đơn đặt qua API nên FE không có link lưu sẵn: nút gọi retry-payment, BE đưa lại link tạo lúc đặt
     const linkDeadline = (await getInvoice(booking.bookingId)).expires_at?.getTime() ?? 0;
-    // BE lấy "bây giờ" lúc nhận IPN, nằm giữa lúc bắt đầu và lúc xong payFake (gồm cả chuyển trang về FE); DB lưu tới giây
-    const ipnFrom = Date.now();
     await payFake(booking.bookingId, "24", customer);
-    const ipnTo = Date.now();
     await expect(customer.getByRole("heading", { name: "Bạn đã hủy giao dịch" })).toBeVisible();
     expect((await getBooking(booking.bookingId)).status).toBe("PENDING");
     const expires = (await getInvoice(booking.bookingId)).expires_at?.getTime() ?? 0;
-    expect(expires).toBeLessThanOrEqual(Math.min(linkDeadline, ipnTo + 5 * 60_000) + 2_000);
-    expect(expires).toBeGreaterThanOrEqual(Math.min(linkDeadline, ipnFrom + 5 * 60_000) - 2_000);
+    expect(expires, "hạn không đổi khi khách hủy ở VNPay").toBe(linkDeadline);
+    expect((await getPayments(booking.bookingId)).map((p) => p.status)).toEqual(["PENDING"]);
     return { url, deadline: linkDeadline };
   });
 
-  const link2 = await step(customer, "Bước 2: bấm Thanh toán lại ⇒ link mới (mã giao dịch khác lần 1), hạn = min(hạn tuyệt đối, max(hạn, bây giờ + 10 phút))", async () => {
-    const before = await getInvoice(booking.bookingId);
+  await step(customer, "Bước 2: bấm Thanh toán lại ⇒ đúng giao dịch lần 1 (link đó vẫn trả được ở VNPay), hạn không đổi", async () => {
     const paymentUrl = await interceptVnPay(customer);
     const retry = waitForPost(customer, `/api/me/bookings/${booking.bookingId}/retry-payment`);
-    const retryAt = Date.now();
     await customer.getByRole("button", { name: "Thanh toán lại" }).click();
     expect((await retry).status()).toBe(200);
     await expect.poll(paymentUrl, { message: "FE chuyển sang VNPay" }).not.toBeNull();
     const url = paymentUrl() ?? "";
-    expect(new URL(url).searchParams.get("vnp_TxnRef")).not.toBe(new URL(link1.url).searchParams.get("vnp_TxnRef"));
-    const after = await getInvoice(booking.bookingId);
-    const hold = after.hold_deadline?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    const expected = Math.min(hold, Math.max(before.expires_at?.getTime() ?? 0, retryAt + 10 * 60_000));
-    expect(Math.abs((after.expires_at?.getTime() ?? 0) - expected), "hạn mới theo P6-02").toBeLessThan(10_000);
-    return url;
+    expect(new URL(url).searchParams.get("vnp_TxnRef")).toBe(new URL(link1.url).searchParams.get("vnp_TxnRef"));
+    expect((await getInvoice(booking.bookingId)).expires_at?.getTime() ?? 0).toBe(link1.deadline);
   });
 
-  await step(customer, "Bước 3: thanh toán giả thành công cho link lần 2 ⇒ đơn đã trả cọc, đúng một giao dịch thành công, giao dịch lần 1 thất bại", async () => {
+  await step(customer, "Bước 3: thanh toán giả thành công ⇒ đơn đã trả cọc, cả đơn chỉ có đúng một giao dịch", async () => {
     await payFake(booking.bookingId, "00", customer);
     await expect(customer.getByRole("heading", { name: "Thanh toán thành công!" })).toBeVisible();
     expect((await getBooking(booking.bookingId)).status).toBe("PAID_ONLINE");
     const payments = await getPayments(booking.bookingId);
-    const byRef = new Map(payments.map((p) => [p.transaction_ref, p.status]));
-    expect(byRef.get(new URL(link1.url).searchParams.get("vnp_TxnRef"))).toBe("FAILED");
-    expect(byRef.get(new URL(link2).searchParams.get("vnp_TxnRef"))).toBe("SUCCESS");
-    expect(payments.filter((p) => p.status === "SUCCESS")).toHaveLength(1);
+    expect(payments.map((p) => [p.transaction_ref, p.status])).toEqual([[new URL(link1.url).searchParams.get("vnp_TxnRef"), "SUCCESS"]]);
   });
 
-  await step(customer, "Bước 4: link lần 1 hết hạn trước hạn giữ chỗ lúc cấp link ít nhất 2 phút (P6-27); không gửi IPN cho link lần 1", async () => {
+  await step(customer, "Bước 4: link hết hạn trước hạn giữ chỗ ít nhất 2 phút (P6-27)", async () => {
     const expire = new URL(link1.url).searchParams.get("vnp_ExpireDate") ?? "";
     const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(expire);
     expect(m, "vnp_ExpireDate dạng yyyyMMddHHmmss").not.toBeNull();
@@ -661,11 +649,13 @@ test("E2E-19 — Tiền về muộn sau khi đơn đã hủy và đã hoàn: ch�
   await fullLoad(customer, "/");
   const api = apiFor(customer.context());
 
-  const { booking, first } = await step(customer, "Chuẩn bị: khách đặt đơn (link 1 chưa trả), lấy link 2 bằng Thanh toán lại rồi trả link 2", async () => {
+  const { booking, first } = await step(customer, "Chuẩn bị: khách đặt đơn, link 1 báo thẻ lỗi (mã 51), lấy link 2 bằng Thanh toán lại rồi trả link 2", async () => {
     const data = await createOnlineBooking(api, slot.date, slot.api);
     expect(data.status).toBe("PENDING");
     const link1 = (await getPayments(data.bookingId)).filter((p) => p.method === "VNPAY");
     expect(link1, "đặt sân tạo sẵn giao dịch của link 1").toHaveLength(1);
+    // Giao dịch trước phải hỏng thì BE mới tạo giao dịch thứ hai
+    expect((await payFake(data.bookingId, "51")).rspCode).toBe("00");
     await api.post(`/api/me/bookings/${data.bookingId}/retry-payment`);
     const payments = (await getPayments(data.bookingId)).filter((p) => p.method === "VNPAY");
     expect(payments.length).toBe(2);
