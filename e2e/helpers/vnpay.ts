@@ -8,8 +8,8 @@ import { getPendingVnPay, type PaymentRow } from "./db";
 import { env } from "../setup/env";
 import { fullLoad } from "./nav";
 
-/** Mã kết quả VNPay dùng trong kịch bản: 00 thành công, 24 khách hủy giao dịch */
-export type VnPayResponseCode = "00" | "24";
+/** Mã kết quả VNPay dùng trong kịch bản: 00 thành công, 24 khách hủy giao dịch (link vẫn trả được), 51 thẻ không đủ tiền (giao dịch hỏng) */
+export type VnPayResponseCode = "00" | "24" | "51";
 
 // WebUtility.UrlEncode của .NET: giữ chữ, số và - _ . ! * ( ); dấu cách thành '+'; còn lại %XX chữ hoa theo byte UTF-8
 export function dotnetUrlEncode(value: string): string {
