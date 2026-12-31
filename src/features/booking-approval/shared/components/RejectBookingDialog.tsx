@@ -17,7 +17,7 @@ import { Textarea } from "@/src/shared/components/ui/Textarea";
 import { Alert } from "@/src/shared/components/ui/Alert";
 import { rejectBooking } from "@/src/api/booking-approval.api";
 import { AuthApiError } from "@/src/api/core";
-import { formatCurrency } from "@/src/shared/utils/date";
+import { formatCurrency, formatDate, formatTime } from "@/src/shared/utils/date";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type {
   PendingApprovalBookingDto,
@@ -191,7 +191,7 @@ export function RejectBookingDialog({
           <div className="flex justify-between">
             <span className="text-muted">Lịch chơi:</span>
             <span className="text-foreground">
-              {booking.bookingDate} ({booking.startTime.slice(0, 5)} - {booking.endTime.slice(0, 5)})
+              {formatDate(booking.bookingDate)} ({formatTime(booking.startTime)} - {formatTime(booking.endTime)})
             </span>
           </div>
           <div className="flex justify-between">
@@ -201,7 +201,7 @@ export function RejectBookingDialog({
         </div>
 
         <Alert variant="warning" title="Lưu ý">
-          Khi từ chối, đơn đặt sân sẽ chuyển sang trạng thái <strong>Đã hủy</strong> và các slot sân liên quan sẽ được giải phóng cho khách hàng khác đặt.
+          Khi từ chối, đơn đặt sân sẽ chuyển sang trạng thái <strong>Đã hủy</strong> và các khung giờ liên quan sẽ được giải phóng cho khách hàng khác đặt.
         </Alert>
 
         {/* General Error / 503 Alert */}

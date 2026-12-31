@@ -15,6 +15,7 @@ import { fetchCancellationInfo, cancelBookingByToken } from "@/src/api/booking.a
 import { AuthApiError } from "@/src/api/core";
 import type { CancelTokenInfoDto } from "@/src/features/booking/shared/types/booking.types";
 import { calculateHoursUntil } from "@/src/features/booking/customer/utils/bookingStatus";
+import { formatDate, formatTime } from "@/src/shared/utils/date";
 import { Button } from "@/src/shared/components/ui/Button";
 
 function formatVND(amount: number): string {
@@ -233,7 +234,7 @@ function CancelBookingContent() {
             <Calendar className="h-5 w-5 shrink-0 text-primary mt-0.5" weight="duotone" />
             <div>
               <p className="text-[11px] font-bold text-muted uppercase tracking-wider">Ngày chơi</p>
-              <p className="text-sm font-semibold text-foreground">{info.bookingDate}</p>
+              <p className="text-sm font-semibold text-foreground">{formatDate(info.bookingDate)}</p>
             </div>
           </div>
 
@@ -242,7 +243,7 @@ function CancelBookingContent() {
             <div>
               <p className="text-[11px] font-bold text-muted uppercase tracking-wider">Khung giờ</p>
               <p className="text-sm font-semibold text-foreground">
-                {info.startTime} - {info.endTime}
+                {formatTime(info.startTime)} - {formatTime(info.endTime)}
               </p>
             </div>
           </div>
