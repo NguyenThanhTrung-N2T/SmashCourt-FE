@@ -19,7 +19,7 @@ import { Textarea } from "@/src/shared/components/ui/Textarea";
 import { Alert } from "@/src/shared/components/ui/Alert";
 import { approveBooking } from "@/src/api/booking-approval.api";
 import { AuthApiError } from "@/src/api/core";
-import { formatCurrency } from "@/src/shared/utils/date";
+import { formatCurrency, formatDate, formatTime } from "@/src/shared/utils/date";
 import { useGlobalToast } from "@/src/shared/hooks/useGlobalToast";
 import type {
   PendingApprovalBookingDto,
@@ -239,7 +239,7 @@ export function ApproveBookingDialog({
           <div className="flex justify-between">
             <span className="text-muted">Lịch chơi:</span>
             <span className="text-foreground">
-              {booking.bookingDate} ({booking.startTime.slice(0, 5)} - {booking.endTime.slice(0, 5)})
+              {formatDate(booking.bookingDate)} ({formatTime(booking.startTime)} - {formatTime(booking.endTime)})
             </span>
           </div>
           <div className="flex justify-between border-t border-border pt-2 font-medium">

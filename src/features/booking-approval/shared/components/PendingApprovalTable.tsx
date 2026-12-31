@@ -14,7 +14,7 @@ import { Button } from "@/src/shared/components/ui/Button";
 import { Badge } from "@/src/shared/components/ui/Badge";
 import { Pagination } from "@/src/shared/components/ui/Pagination";
 import { Spinner } from "@/src/shared/components/feedback/Spinner";
-import { formatCurrency } from "@/src/shared/utils/date";
+import { formatCurrency, formatDate, formatTime } from "@/src/shared/utils/date";
 import { formatCountdown } from "@/src/features/booking/shared/utils/bookingDeadline";
 import { useSecondsRemaining } from "@/src/features/booking/shared/hooks/useSecondsRemaining";
 import type { PendingApprovalBookingDto } from "@/src/features/booking-approval/shared/types/booking-approval.types";
@@ -160,7 +160,7 @@ export function PendingApprovalTable({
                   <td className="py-3.5 px-4">
                     <div className="space-y-0.5 whitespace-nowrap">
                       <p className="font-medium text-foreground">
-                        {b.bookingDate} ({b.startTime.slice(0, 5)} - {b.endTime.slice(0, 5)})
+                        {formatDate(b.bookingDate)} ({formatTime(b.startTime)} - {formatTime(b.endTime)})
                       </p>
                       <p className="text-xs text-muted">
                         {b.courts.map((c) => c.courtName).join(", ")}

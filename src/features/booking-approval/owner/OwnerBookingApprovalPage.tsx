@@ -89,7 +89,7 @@ export function OwnerBookingApprovalPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <PageHeader
-          title="Duyệt cọc đặt sân (Chủ sân)"
+          title="Duyệt cọc đặt sân"
           description="Quản lý và phê duyệt hoặc từ chối các đơn đặt sân đang chờ xử lý cọc trên toàn hệ thống."
         />
         <div className="flex items-center gap-3 shrink-0">
